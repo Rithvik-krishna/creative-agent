@@ -4,6 +4,7 @@ import { toSnapshot } from "@/lib/snapshot";
 import { formatAgentError } from "@/lib/errors";
 import { isMockMode, mockAnswerStream } from "@/lib/mock";
 import { checkRequestGuard } from "@/lib/guard";
+import { requireAuth, verifyResponseOwnership } from "@/lib/supabase";
 
 function isValidAnswer(answer: unknown): answer is AgentAnswer {
   if (!answer || typeof answer !== "object") return false;
@@ -27,6 +28,9 @@ export async function POST(req: Request) {
   const blocked = checkRequestGuard(req);
   if (blocked) return blocked;
 
+  const authRes = await requireAuth(req);
+  if (!authRes.ok) return authRes.response;
+
   const { responseId, inputRequestId, answer, idempotencyKey } = await req.json();
 
   if (
@@ -47,6 +51,9 @@ export async function POST(req: Request) {
       { status: 500 }
     );
   }
+
+  const forbidden = await verifyResponseOwnership(authRes.auth, responseId);
+  if (forbidden) return forbidden;
 
   const enc = new TextEncoder();
   const body = new ReadableStream({

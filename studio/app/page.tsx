@@ -1,10 +1,16 @@
 "use client";
 
-import type { AgentAnswer } from "@fal-ai/client";
+import type { AgentAnswer, AgentModel, AgentSkill } from "@fal-ai/client";
+import type { Session } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
+import {
+  getSupabaseBrowserClient,
+  isSupabaseClientConfigured,
+} from "@/lib/supabase-browser";
 import {
   ThreadTurn,
   type Attachment,
+  type ModelSelection,
   type PendingSubmission,
   type Turn,
 } from "@/components/ThreadTurn";
@@ -26,8 +32,9 @@ import type { Snapshot } from "@/lib/snapshot";
 const EXAMPLE_PROMPTS = [
   "A product photo of a matte blue ceramic mug on warm oak",
   "Editorial portrait of a cyclist at golden hour, 35mm film grain",
-  "Minimalist isometric 3D icon of a glass Terrarium with soft studio light",
   "5-second smooth camera orbit around a vintage espresso machine, warm studio light",
+  "Ambient lo-fi synth track with soft rain and warm Rhodes chords",
+  "Generate a 3D GLB model of a retro sci-fi handheld radio",
 ];
 
 export default function Page() {
@@ -54,22 +61,113 @@ export default function Page() {
   const [passcode, setPasscode] = useState("");
   const [editingPasscode, setEditingPasscode] = useState(false);
   const [passcodeDraft, setPasscodeDraft] = useState("");
+  const [imageModels, setImageModels] = useState<AgentModel[]>([]);
+  const [videoModels, setVideoModels] = useState<AgentModel[]>([]);
+  const [selectedImageModel, setSelectedImageModel] = useState("");
+  const [selectedVideoModel, setSelectedVideoModel] = useState("");
+  const [skills, setSkills] = useState<AgentSkill[]>([]);
+  const [queuedSkills, setQueuedSkills] = useState<string[]>([]);
+  const [showSkillsPanel, setShowSkillsPanel] = useState(false);
+  const [showCreateSkill, setShowCreateSkill] = useState(false);
+  const [skillName, setSkillName] = useState("");
+  const [skillDesc, setSkillDesc] = useState("");
+  const [skillBody, setSkillBody] = useState("");
+  const [skillSaving, setSkillSaving] = useState(false);
+  const [skillError, setSkillError] = useState<string | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
 
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
 
   const lastSnap = [...turns].reverse().find((t) => t.snapshot)?.snapshot;
   const falConversationId = lastSnap?.conversationId;
   const waitingForInput = lastSnap?.phase === "waiting_for_input";
+  const activeConversationSkills = lastSnap?.activatedSkills ?? [];
+  const allActiveSkills = Array.from(new Set([...activeConversationSkills, ...queuedSkills]));
   const { total: totalSpend, hasRealCost } = getTotalSpend(conversations);
   const limitReached = hasRealCost && totalSpend >= spendLimit;
 
-  function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  function authHeaders(
+    extra?: Record<string, string>,
+    codeOverride?: string,
+    tokenOverride?: string
+  ): Record<string, string> {
+    const activeCode = codeOverride ?? passcode;
+    const token = tokenOverride ?? session?.access_token;
     return {
       ...(extra ?? {}),
-      ...(passcode ? { "x-app-passcode": passcode } : {}),
+      ...(activeCode ? { "x-app-passcode": activeCode } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
+  }
+
+  async function loadModels(codeOverride?: string, tokenOverride?: string) {
+    try {
+      const res = await fetch("/api/models", {
+        headers: authHeaders(undefined, codeOverride, tokenOverride),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.image)) setImageModels(data.image);
+      if (Array.isArray(data.video)) setVideoModels(data.video);
+    } catch {
+      // Keep Auto option if model catalog fetch fails.
+    }
+  }
+
+  async function loadSkills(codeOverride?: string, convId?: string, tokenOverride?: string) {
+    try {
+      const qs = convId ? `?conversationId=${encodeURIComponent(convId)}` : "";
+      const res = await fetch(`/api/skills${qs}`, {
+        headers: authHeaders(undefined, codeOverride, tokenOverride),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.skills)) setSkills(data.skills);
+    } catch {
+      // Ignore skill list fetch failure.
+    }
+  }
+
+  async function syncRemoteConversations(token: string, codeOverride?: string) {
+    try {
+      const res = await fetch("/api/conversations", {
+        headers: authHeaders(undefined, codeOverride, token),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!Array.isArray(data.conversations)) return;
+      const remote = (data.conversations as StoredConversation[]).sort(
+        (a, b) => b.updatedAt - a.updatedAt
+      );
+      setConversations(remote);
+      saveConversations(remote);
+      if (remote.length > 0) {
+        const latest = remote[0];
+        setActiveConvId(latest.id);
+        setTurns(latest.turns);
+        const unfinished = [...latest.turns]
+          .reverse()
+          .find((t) => isUnfinishedSnapshot(t.snapshot));
+        if (unfinished?.snapshot?.id) {
+          void resumeTurn(unfinished.id, unfinished.snapshot.id);
+        }
+      } else {
+        setActiveConvId(crypto.randomUUID());
+        setTurns([]);
+      }
+    } catch {
+      // Keep local cache if remote sync fails.
+    }
   }
 
   function updateTurn(turnId: string, patch: Partial<Turn>) {
@@ -130,7 +228,7 @@ export default function Page() {
     }
   }
 
-  // Load saved conversations on mount and resume any unfinished response.
+  // Load local preferences, watch Supabase auth session, and sync remote conversations.
   useEffect(() => {
     const limit = loadSpendLimit();
     setSpendLimit(limit);
@@ -138,31 +236,57 @@ export default function Page() {
     const savedPasscode = loadPasscode();
     setPasscode(savedPasscode);
     setPasscodeDraft(savedPasscode);
-    const stored = loadConversations().sort((a, b) => b.updatedAt - a.updatedAt);
-    setConversations(stored);
-    if (stored.length > 0) {
-      const latest = stored[0];
-      setActiveConvId(latest.id);
-      setTurns(latest.turns);
-      const unfinished = [...latest.turns]
-        .reverse()
-        .find((t) => isUnfinishedSnapshot(t.snapshot));
-      if (unfinished?.snapshot?.id) {
-        void resumeTurn(unfinished.id, unfinished.snapshot.id);
-      }
+
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setAuthReady(true);
+      setHydrated(true);
+      return;
     }
-    setHydrated(true);
+
+    let cancelled = false;
+    supabase.auth.getSession().then(({ data }) => {
+      if (cancelled) return;
+      const current = data.session;
+      setSession(current);
+      setAuthReady(true);
+      setHydrated(true);
+      if (current?.access_token) {
+        void loadModels(savedPasscode, current.access_token);
+        void loadSkills(savedPasscode, undefined, current.access_token);
+        void syncRemoteConversations(current.access_token, savedPasscode);
+      }
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (nextSession?.access_token) {
+        void loadModels(savedPasscode, nextSession.access_token);
+        void loadSkills(savedPasscode, undefined, nextSession.access_token);
+        void syncRemoteConversations(nextSession.access_token, savedPasscode);
+      } else {
+        setConversations([]);
+        setTurns([]);
+        setActiveConvId(crypto.randomUUID());
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Persist active conversation to localStorage whenever turns update (including response ID arrival).
+  // Persist active conversation to localStorage and Supabase whenever turns update.
   useEffect(() => {
     if (!hydrated || turns.length === 0) return;
+    const title = deriveTitle(turns);
     setConversations((prev) => {
       const existing = prev.find((c) => c.id === activeConvId);
       const updated: StoredConversation = {
         id: activeConvId,
-        title: deriveTitle(turns),
+        title,
         updatedAt: Date.now(),
         turns,
       };
@@ -173,7 +297,19 @@ export default function Page() {
       saveConversations(sorted);
       return sorted;
     });
-  }, [turns, activeConvId, hydrated]);
+
+    if (session?.access_token) {
+      const timer = setTimeout(() => {
+        void fetch("/api/conversations", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ id: activeConvId, title, turns }),
+        });
+      }, 300);
+      return () => clearTimeout(timer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turns, activeConvId, hydrated, session?.access_token]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -183,7 +319,9 @@ export default function Page() {
     turnId: string,
     prompt: string,
     turnAttachments?: Attachment[],
-    convId?: string
+    convId?: string,
+    models?: ModelSelection,
+    turnSkills?: string[]
   ) {
     streamAbortRef.current?.abort();
     const controller = new AbortController();
@@ -198,9 +336,18 @@ export default function Page() {
         body: JSON.stringify({
           message: prompt,
           conversationId: convId,
+          clientConversationId: activeConvId,
           ...(turnAttachments && turnAttachments.length > 0
-            ? { attachments: turnAttachments.map((a) => ({ url: a.url })) }
+            ? {
+                attachments: turnAttachments.map((a) => ({
+                  url: a.url,
+                  ...(a.mimeType ? { mimeType: a.mimeType } : {}),
+                  ...(a.kind ? { kind: a.kind } : {}),
+                })),
+              }
             : {}),
+          ...(models && (models.image || models.video) ? { models } : {}),
+          ...(turnSkills && turnSkills.length > 0 ? { skills: turnSkills } : {}),
         }),
       });
       await readNdjsonStream(res, turnId);
@@ -305,6 +452,8 @@ export default function Page() {
             url: data.url,
             name: data.name || file.name,
             source: "upload",
+            kind: data.kind === "video" || file.type.startsWith("video/") ? "video" : "image",
+            mimeType: data.mimeType || file.type,
           },
         ]);
       } catch (e) {
@@ -358,13 +507,26 @@ export default function Page() {
     setSpendError(null);
     const turnId = crypto.randomUUID();
     const turnAttachments = attachments.length > 0 ? [...attachments] : undefined;
+    const turnModels: ModelSelection | undefined =
+      selectedImageModel || selectedVideoModel
+        ? {
+            ...(selectedImageModel ? { image: selectedImageModel } : {}),
+            ...(selectedVideoModel ? { video: selectedVideoModel } : {}),
+          }
+        : undefined;
+    const turnSkills = allActiveSkills.length > 0 ? [...allActiveSkills] : undefined;
     setInput("");
     setAttachments([]);
     setShowUrlBox(false);
     setUrlInput("");
+    setShowSkillsPanel(false);
+    setQueuedSkills([]);
     setUploadError(null);
-    setTurns((prev) => [...prev, { id: turnId, prompt, attachments: turnAttachments }]);
-    void runTurn(turnId, prompt, turnAttachments, falConversationId);
+    setTurns((prev) => [
+      ...prev,
+      { id: turnId, prompt, attachments: turnAttachments, models: turnModels, skills: turnSkills },
+    ]);
+    void runTurn(turnId, prompt, turnAttachments, falConversationId, turnModels, turnSkills);
   }
 
   function handleAnswer(
@@ -399,7 +561,7 @@ export default function Page() {
       .slice(0, idx)
       .reverse()
       .find((t) => t.snapshot)?.snapshot?.conversationId;
-    void runTurn(turn.id, turn.prompt, turn.attachments, prevConvId);
+    void runTurn(turn.id, turn.prompt, turn.attachments, prevConvId, turn.models, turn.skills);
   }
 
   function handleSaveLimit(e: React.FormEvent) {
@@ -418,6 +580,61 @@ export default function Page() {
     setPasscode(trimmed);
     savePasscode(trimmed);
     setEditingPasscode(false);
+    void loadModels(trimmed);
+    void loadSkills(trimmed, falConversationId);
+  }
+
+  function toggleQueuedSkill(name: string) {
+    if (activeConversationSkills.includes(name)) return;
+    setQueuedSkills((prev) =>
+      prev.includes(name) ? prev.filter((s) => s !== name) : [...prev, name]
+    );
+  }
+
+  function handleRunSkill(skill: AgentSkill) {
+    if (busy || waitingForInput) return;
+    if (!activeConversationSkills.includes(skill.name) && !queuedSkills.includes(skill.name)) {
+      setQueuedSkills((prev) => [...prev, skill.name]);
+    }
+    if (!input.trim()) {
+      setInput(`Use the ${skill.name} skill: ${skill.description}`);
+    }
+    setShowSkillsPanel(false);
+  }
+
+  async function handleCreateSkill(e: React.FormEvent) {
+    e.preventDefault();
+    if (skillSaving) return;
+    setSkillSaving(true);
+    setSkillError(null);
+    try {
+      const res = await fetch("/api/skills", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          name: skillName.trim(),
+          description: skillDesc.trim(),
+          body: skillBody.trim(),
+        }),
+      });
+      if (res.status === 401) setEditingPasscode(true);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.skill) {
+        throw new Error(data?.error || `Failed to create skill (${res.status}).`);
+      }
+      setSkillName("");
+      setSkillDesc("");
+      setSkillBody("");
+      setShowCreateSkill(false);
+      await loadSkills(undefined, falConversationId);
+      setQueuedSkills((prev) =>
+        prev.includes(data.skill.name) ? prev : [...prev, data.skill.name]
+      );
+    } catch (err) {
+      setSkillError((err as Error).message || "Failed to create skill.");
+    } finally {
+      setSkillSaving(false);
+    }
   }
 
   function handleNewChat() {
@@ -426,6 +643,8 @@ export default function Page() {
     setTurns([]);
     setInput("");
     setAttachments([]);
+    setQueuedSkills([]);
+    setShowSkillsPanel(false);
     setShowUrlBox(false);
     setUrlInput("");
     setUploadError(null);
@@ -439,6 +658,8 @@ export default function Page() {
     setTurns(conv.turns);
     setInput("");
     setAttachments([]);
+    setQueuedSkills([]);
+    setShowSkillsPanel(false);
     setShowUrlBox(false);
     setUrlInput("");
     setUploadError(null);
@@ -457,6 +678,12 @@ export default function Page() {
     const next = conversations.filter((c) => c.id !== id);
     setConversations(next);
     saveConversations(next);
+    if (session?.access_token) {
+      void fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: authHeaders(),
+      });
+    }
     if (id === activeConvId) {
       if (next.length > 0) {
         setActiveConvId(next[0].id);
@@ -466,6 +693,128 @@ export default function Page() {
         setTurns([]);
       }
     }
+  }
+
+  async function handleAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || authBusy) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthNotice(null);
+    try {
+      if (authMode === "signup") {
+        const { data, error } = await supabase.auth.signUp({
+          email: authEmail.trim(),
+          password: authPassword,
+        });
+        if (error) throw error;
+        if (!data.session) {
+          setAuthNotice("Account created. Check your email to confirm, then sign in.");
+          setAuthMode("signin");
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: authEmail.trim(),
+          password: authPassword,
+        });
+        if (error) throw error;
+      }
+    } catch (err) {
+      setAuthError((err as Error).message || "Authentication failed.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleSignOut() {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    await supabase.auth.signOut();
+  }
+
+  if (!authReady) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">Loading…</div>
+      </div>
+    );
+  }
+
+  if (!isSupabaseClientConfigured()) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <h1>Creative Agent Studio</h1>
+          <p className="auth-sub">
+            Supabase auth is required in V2. Add{" "}
+            <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
+            <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> to{" "}
+            <code>studio/.env.local</code>, run{" "}
+            <code>studio/supabase/schema.sql</code> in your Supabase SQL Editor,
+            and restart the server.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="auth-shell">
+        <form className="auth-card" onSubmit={handleAuthSubmit}>
+          <h1>Creative Agent Studio</h1>
+          <p className="auth-sub">
+            {authMode === "signin"
+              ? "Sign in to access your conversations across devices."
+              : "Create an account to save your conversations."}
+          </p>
+          {authError && (
+            <div className="error-box" role="alert">
+              <span>{authError}</span>
+            </div>
+          )}
+          {authNotice && <div className="auth-notice">{authNotice}</div>}
+          <input
+            type="email"
+            className="question-text-input"
+            value={authEmail}
+            onChange={(e) => setAuthEmail(e.target.value)}
+            placeholder="Email address"
+            required
+          />
+          <input
+            type="password"
+            className="question-text-input"
+            value={authPassword}
+            onChange={(e) => setAuthPassword(e.target.value)}
+            placeholder="Password (min 6 chars)"
+            minLength={6}
+            required
+          />
+          <button type="submit" className="btn-send" disabled={authBusy}>
+            {authBusy
+              ? "Working…"
+              : authMode === "signin"
+                ? "Sign in"
+                : "Create account"}
+          </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => {
+              setAuthMode((m) => (m === "signin" ? "signup" : "signin"));
+              setAuthError(null);
+              setAuthNotice(null);
+            }}
+          >
+            {authMode === "signin"
+              ? "Need an account? Sign up"
+              : "Already have an account? Sign in"}
+          </button>
+        </form>
+      </div>
+    );
   }
 
   return (
@@ -578,6 +927,14 @@ export default function Page() {
             <button type="button" className="btn-ghost" onClick={handleNewChat} disabled={busy || turns.length === 0}>
               New chat
             </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={handleSignOut}
+              title={session.user.email || "Sign out"}
+            >
+              Sign out
+            </button>
           </div>
         </header>
 
@@ -654,12 +1011,16 @@ export default function Page() {
             <div className="composer-attachments">
               {attachments.map((att) => (
                 <div key={att.id} className="att-chip">
-                  <img
-                    src={att.url}
-                    alt={att.name}
-                    className="att-chip-thumb"
-                    onClick={() => setPreviewUrl(att.url)}
-                  />
+                  {att.kind === "video" || att.mimeType?.startsWith("video/") ? (
+                    <span className="att-chip-video-badge">MP4/WebM</span>
+                  ) : (
+                    <img
+                      src={att.url}
+                      alt={att.name}
+                      className="att-chip-thumb"
+                      onClick={() => setPreviewUrl(att.url)}
+                    />
+                  )}
                   <span className="att-chip-name">{att.name}</span>
                   <button
                     type="button"
@@ -672,6 +1033,133 @@ export default function Page() {
                   </button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {allActiveSkills.length > 0 && (
+            <div className="active-skills-bar">
+              <span className="active-skills-label">Active skills:</span>
+              {allActiveSkills.map((name) => {
+                const persisted = activeConversationSkills.includes(name);
+                return (
+                  <span key={name} className="skill-pill-active">
+                    {name}
+                    {!persisted && (
+                      <button
+                        type="button"
+                        className="att-chip-remove"
+                        onClick={() => toggleQueuedSkill(name)}
+                        aria-label={`Remove ${name}`}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          {showSkillsPanel && !busy && !waitingForInput && (
+            <div className="skills-panel">
+              <div className="skills-panel-header">
+                <strong>Saved skills</strong>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setShowCreateSkill((v) => !v)}
+                  >
+                    {showCreateSkill ? "Back to list" : "+ New skill"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setShowSkillsPanel(false)}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+
+              {skillError && (
+                <div className="error-box" role="alert">
+                  <span>{skillError}</span>
+                </div>
+              )}
+
+              {showCreateSkill ? (
+                <form className="skill-create-form" onSubmit={handleCreateSkill}>
+                  <input
+                    type="text"
+                    className="question-text-input"
+                    value={skillName}
+                    onChange={(e) => setSkillName(e.target.value)}
+                    placeholder="Skill name (e.g. studio-mug)"
+                    required
+                  />
+                  <input
+                    type="text"
+                    className="question-text-input"
+                    value={skillDesc}
+                    onChange={(e) => setSkillDesc(e.target.value)}
+                    placeholder="Short description"
+                    required
+                  />
+                  <textarea
+                    className="question-text-input"
+                    value={skillBody}
+                    onChange={(e) => setSkillBody(e.target.value)}
+                    placeholder="Skill instructions / prompt recipe…"
+                    rows={3}
+                    required
+                  />
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button type="submit" className="btn-send" disabled={skillSaving}>
+                      {skillSaving ? "Saving…" : "Save skill"}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="skills-list">
+                  {skills.length === 0 ? (
+                    <div className="history-empty">No saved skills yet.</div>
+                  ) : (
+                    skills.map((skill) => {
+                      const persisted = activeConversationSkills.includes(skill.name);
+                      const queued = queuedSkills.includes(skill.name);
+                      return (
+                        <div key={skill.id} className="skill-row">
+                          <div className="skill-row-info">
+                            <div className="skill-row-title">
+                              <span>{skill.name}</span>
+                              <span className="pill">{skill.origin}</span>
+                            </div>
+                            <div className="skill-row-desc">{skill.description}</div>
+                          </div>
+                          <div className="skill-row-actions">
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              disabled={persisted}
+                              onClick={() => toggleQueuedSkill(skill.name)}
+                            >
+                              {persisted ? "Active" : queued ? "Queued ✓" : "Activate"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-attach"
+                              onClick={() => handleRunSkill(skill)}
+                            >
+                              Run
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -714,6 +1202,17 @@ export default function Page() {
                 void uploadFiles(list);
               }}
             />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/mp4,video/webm"
+              hidden
+              onChange={(e) => {
+                const list = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                void uploadFiles(list);
+              }}
+            />
             <textarea
               className="composer-input"
               value={input}
@@ -746,12 +1245,64 @@ export default function Page() {
                 <button
                   type="button"
                   className="btn-attach"
+                  onClick={() => videoInputRef.current?.click()}
+                  disabled={busy || uploading || waitingForInput || attachments.length >= 6}
+                  title="Upload video (MP4 or WebM, max 25 MB)"
+                >
+                  {uploading ? "Uploading…" : "+ Video"}
+                </button>
+                <button
+                  type="button"
+                  className="btn-attach"
                   onClick={() => setShowUrlBox((v) => !v)}
                   disabled={busy || uploading || waitingForInput || attachments.length >= 6}
                   title="Attach image by URL"
                 >
                   URL
                 </button>
+                <button
+                  type="button"
+                  className="btn-attach"
+                  onClick={() => setShowSkillsPanel((v) => !v)}
+                  disabled={busy || waitingForInput}
+                  title="Browse, create, or run saved skills"
+                >
+                  Skills{allActiveSkills.length > 0 ? ` (${allActiveSkills.length})` : ""}
+                </button>
+                <label className="model-picker">
+                  <span>Image</span>
+                  <select
+                    className="model-select"
+                    value={selectedImageModel}
+                    onChange={(e) => setSelectedImageModel(e.target.value)}
+                    disabled={busy || waitingForInput}
+                    aria-label="Image model"
+                  >
+                    <option value="">Auto</option>
+                    {imageModels.map((m) => (
+                      <option key={m.modelId} value={m.modelId}>
+                        {m.title || m.modelId}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="model-picker">
+                  <span>Video</span>
+                  <select
+                    className="model-select"
+                    value={selectedVideoModel}
+                    onChange={(e) => setSelectedVideoModel(e.target.value)}
+                    disabled={busy || waitingForInput}
+                    aria-label="Video model"
+                  >
+                    <option value="">Auto</option>
+                    {videoModels.map((m) => (
+                      <option key={m.modelId} value={m.modelId}>
+                        {m.title || m.modelId}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
               <button
                 type="button"

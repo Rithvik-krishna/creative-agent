@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { AgentAnswer } from "@fal-ai/client";
 import type { Snapshot } from "@/lib/snapshot";
 import { getSnapshotCost } from "@/lib/history";
@@ -10,6 +11,8 @@ export type Attachment = {
   url: string;
   name: string;
   source: "upload" | "url";
+  kind?: "image" | "video";
+  mimeType?: string;
 };
 
 export type PendingSubmission = {
@@ -19,10 +22,17 @@ export type PendingSubmission = {
   idempotencyKey: string;
 };
 
+export type ModelSelection = {
+  image?: string;
+  video?: string;
+};
+
 export type Turn = {
   id: string;
   prompt: string;
   attachments?: Attachment[];
+  models?: ModelSelection;
+  skills?: string[];
   snapshot?: Snapshot;
   error?: string;
   pendingSubmission?: PendingSubmission;
@@ -86,6 +96,53 @@ function isActive(snap?: Snapshot): boolean {
   return snap.phase === "queued" || snap.phase === "running" || snap.phase === "cancelling";
 }
 
+function isAudioFile(mime: string, url: string, mediaType?: string): boolean {
+  return (
+    mediaType === "audio" ||
+    mime.startsWith("audio") ||
+    /\.(mp3|wav|ogg|flac|m4a)(\?.*)?$/i.test(url)
+  );
+}
+
+function is3dFile(mime: string, url: string, mediaType?: string): boolean {
+  return (
+    mediaType === "3d" ||
+    mime.startsWith("model/") ||
+    mime.includes("gltf") ||
+    mime.includes("glb") ||
+    /\.(glb|gltf|obj|fbx|usdz|stl)(\?.*)?$/i.test(url)
+  );
+}
+
+function get3dFormatLabel(mime: string, url: string, role?: string): string {
+  const match = (role || url).match(/\.(glb|gltf|obj|fbx|usdz|stl)(?:\?|$)/i);
+  if (match) return match[1].toUpperCase();
+  if (mime.includes("gltf-binary") || mime.includes("glb")) return "GLB";
+  if (mime.includes("gltf")) return "GLTF";
+  return "3D";
+}
+
+function AudioPlayerCard({ url }: { url: string }) {
+  const [audioFailed, setAudioFailed] = useState(false);
+  return (
+    <div className="media-audio-wrap">
+      {audioFailed ? (
+        <div className="audio-fallback">
+          Audio preview unavailable in this browser — use Download below.
+        </div>
+      ) : (
+        <audio
+          className="media-audio"
+          src={url}
+          controls
+          preload="metadata"
+          onError={() => setAudioFailed(true)}
+        />
+      )}
+    </div>
+  );
+}
+
 export function ThreadTurn({
   turn,
   busy,
@@ -116,15 +173,25 @@ export function ThreadTurn({
       <div className="user-bubble">
         {turn.attachments && turn.attachments.length > 0 && (
           <div className="user-attachments">
-            {turn.attachments.map((att) => (
-              <img
-                key={att.id}
-                src={att.url}
-                alt={att.name}
-                className="user-att-thumb"
-                onClick={() => onPreviewImage(att.url)}
-              />
-            ))}
+            {turn.attachments.map((att) =>
+              att.kind === "video" || att.mimeType?.startsWith("video/") ? (
+                <video
+                  key={att.id}
+                  src={att.url}
+                  controls
+                  playsInline
+                  className="user-att-video"
+                />
+              ) : (
+                <img
+                  key={att.id}
+                  src={att.url}
+                  alt={att.name}
+                  className="user-att-thumb"
+                  onClick={() => onPreviewImage(att.url)}
+                />
+              )
+            )}
           </div>
         )}
         <div>{turn.prompt}</div>
@@ -155,6 +222,16 @@ export function ThreadTurn({
             </button>
           )}
         </div>
+
+        {snap && snap.activatedSkills && snap.activatedSkills.length > 0 && (
+          <div className="turn-skills">
+            {snap.activatedSkills.map((skill) => (
+              <span key={skill} className="skill-pill-active">
+                Skill: {skill}
+              </span>
+            ))}
+          </div>
+        )}
 
         {snap?.text && <div className="assistant-text">{snap.text}</div>}
 
@@ -202,9 +279,26 @@ export function ThreadTurn({
                       />
                     ) : mime.startsWith("video") ? (
                       <video className="media-video" src={file.url} controls playsInline />
-                    ) : mime.startsWith("audio") ? (
-                      <div className="media-audio-wrap">
-                        <audio className="media-audio" src={file.url} controls />
+                    ) : isAudioFile(mime, file.url, artifact.media_type) ? (
+                      <AudioPlayerCard url={file.url} />
+                    ) : is3dFile(mime, file.url, artifact.media_type) ? (
+                      <div className="media-3d-card">
+                        <span className="media-3d-badge">
+                          {get3dFormatLabel(mime, file.url, file.role)}
+                        </span>
+                        <div className="media-3d-title">3D Model Asset</div>
+                        <div className="media-3d-sub">
+                          {file.role || mime || "Ready to download"}
+                        </div>
+                        <a
+                          className="btn-download-3d"
+                          href={file.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          download
+                        >
+                          Download 3D file
+                        </a>
                       </div>
                     ) : (
                       <div className="media-audio-wrap">

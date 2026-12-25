@@ -12,6 +12,7 @@ export const toSnapshot = (r: AgentResponseView) => ({
   pending: r.pending_inputs,
   operations: r.output.filter((o) => o.type === "fal.operation"),
   activities: r.fal.activities ?? [],
+  activatedSkills: r.fal.activated_skills ?? [],
   usage: r.usage,
   error: r.error,
   isMock: false,
