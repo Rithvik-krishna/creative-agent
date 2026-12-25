@@ -1,4 +1,28 @@
-# Creative Agent Studio — Technical Write-Up
+# Creative Agent Studio — Write-Up
+
+## User problems
+- First-time users don't know what to ask for.
+- Generation takes time, and a silent screen looks broken.
+- Generation costs money, and lost work means paying again.
+
+## Version 1 (shipped)
+Streaming chat, image and video results, questions and approvals,
+image upload and URL, history with resume, cancel, spend limit, retry.
+
+## Version 2 (in priority order)
+1. Login: history follows you across devices.
+2. Video upload: edit your own clips.
+3. Model selection: trade quality against speed and cost.
+4. Saved skills: repeat a recipe in one click.
+5. Audio and 3D: more kinds of output.
+
+## Trade-offs
+`localStorage` over a database, to fit the time budget. The spend limit is per browser, so it is a reminder, not real protection.
+
+## What I learned
+[Add after live testing]
+
+---
 
 ## Architecture
 
