@@ -2,7 +2,9 @@
 
 An authenticated Next.js (App Router) + TypeScript image-creation and photo-editing studio powered by `@fal-ai/client@1.11.0-alpha.4` and Supabase.
 
-**Live demo:** [https://retake-agent.vercel.app](https://retake-agent.vercel.app) — sign-ups are disabled; sign in with the reviewer email and password shared with the submission.
+**Live demo:** [https://retake-agent.vercel.app](https://retake-agent.vercel.app) — sign-ups are disabled; sign in with:
+- **Email:** `reviewer@retake.studio`
+- **Password:** `Retake-7059c22b3f7d!`
 
 ## Version 1 (shipped)
 - **Supabase login & cross-device history**: Email/password sign-in, `conversations` table with Row-Level Security (`auth.uid() = user_id`), URL-synced chats (`/?chat=<id>` with Back/Forward support), and server-only `response_owners` verification (`SUPABASE_SERVICE_ROLE_KEY`) on every API route
