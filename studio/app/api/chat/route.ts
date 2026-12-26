@@ -68,12 +68,20 @@ export async function POST(req: Request) {
     return Response.json({ error: "Enter a message under 4000 characters." }, { status: 400 });
   }
 
+  let validConversationId: string | undefined;
   if (conversationId !== undefined && conversationId !== null) {
-    if (typeof conversationId !== "string" || !conversationId.trim()) {
-      return Response.json({ error: "Invalid conversationId." }, { status: 400 });
+    if (typeof conversationId !== "string") {
+      return Response.json(
+        { error: "Couldn't continue this chat session. Please start a new chat and try again." },
+        { status: 400 }
+      );
     }
-    const forbidden = await verifyConversationOwnership(authRes.auth, conversationId.trim());
-    if (forbidden) return forbidden;
+    const trimmed = conversationId.trim();
+    if (trimmed) {
+      const forbidden = await verifyConversationOwnership(authRes.auth, trimmed);
+      if (forbidden) return forbidden;
+      validConversationId = trimmed;
+    }
   }
 
   let validSkills: string[] = [];
@@ -162,7 +170,7 @@ export async function POST(req: Request) {
             id: `local_note_${crypto.randomUUID().slice(0, 8)}`,
             status: "completed",
             phase: "finished",
-            conversationId: conversationId || "",
+            conversationId: validConversationId || "",
             text: VIDEO_NOT_SUPPORTED_MESSAGE,
             artifacts: [],
             finalArtifactIds: [],
@@ -175,8 +183,8 @@ export async function POST(req: Request) {
             isMock: isMockMode(),
           });
         } else if (isMockMode()) {
-          for await (const snap of mockChatStream(message, conversationId, validSkills)) {
-            if (snap.id) await ensureOwned(snap.id, snap.conversationId || conversationId || "");
+          for await (const snap of mockChatStream(message, validConversationId, validSkills)) {
+            if (snap.id) await ensureOwned(snap.id, snap.conversationId || validConversationId || "");
             const policyErr = await inspectSnapshotOperations(snap, seenOpModels, cancelResponse);
             if (policyErr) {
               send({ error: { message: policyErr } });
@@ -187,7 +195,7 @@ export async function POST(req: Request) {
         } else {
           const stream = fal.agent.stream({
             input,
-            ...(conversationId ? { conversation: conversationId } : {}),
+            ...(validConversationId ? { conversation: validConversationId } : {}),
             fal: {
               on_ambiguity: "ask",
               generation_settings_overrides: {
@@ -204,7 +212,7 @@ export async function POST(req: Request) {
           });
           for await (const r of stream) {
             const snap = toSnapshot(r);
-            if (snap.id) await ensureOwned(snap.id, snap.conversationId || conversationId || "");
+            if (snap.id) await ensureOwned(snap.id, snap.conversationId || validConversationId || "");
             const policyErr = await inspectSnapshotOperations(snap, seenOpModels, cancelResponse);
             if (policyErr) {
               send({ error: { message: policyErr } });

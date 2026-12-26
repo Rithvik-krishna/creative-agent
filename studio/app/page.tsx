@@ -410,7 +410,9 @@ export default function Page() {
   }, [conversations]);
 
   const lastSnap = [...turns].reverse().find((t) => t.snapshot)?.snapshot;
-  const falConversationId = lastSnap?.conversationId;
+  const falConversationId =
+    [...turns].reverse().find((t) => t.snapshot?.conversationId)?.snapshot?.conversationId ||
+    undefined;
   const waitingForInput = lastSnap?.phase === "waiting_for_input";
   const missingRequiredPhoto = requiresPhoto && attachments.length === 0;
   const activeConversationSkills = lastSnap?.activatedSkills ?? [];
@@ -747,7 +749,7 @@ export default function Page() {
         signal: controller.signal,
         body: JSON.stringify({
           message: prompt,
-          conversationId: convId,
+          conversationId: convId?.trim() ? convId.trim() : undefined,
           clientConversationId: activeConvId,
           ...(turnAttachments && turnAttachments.length > 0
             ? {
@@ -1038,10 +1040,11 @@ export default function Page() {
       return;
     }
     const idx = turns.findIndex((t) => t.id === turn.id);
-    const prevConvId = turns
-      .slice(0, idx)
-      .reverse()
-      .find((t) => t.snapshot)?.snapshot?.conversationId;
+    const prevConvId =
+      turns
+        .slice(0, idx)
+        .reverse()
+        .find((t) => t.snapshot?.conversationId)?.snapshot?.conversationId || undefined;
     void runTurn(turn.id, turn.prompt, turn.attachments, prevConvId, turn.models, turn.skills);
   }
 
@@ -1051,10 +1054,11 @@ export default function Page() {
     const newTurnId = crypto.randomUUID();
     activeUpdatedAtRef.current = startedAt;
     const idx = turns.findIndex((t) => t.id === turn.id);
-    const prevConvId = turns
-      .slice(0, idx)
-      .reverse()
-      .find((t) => t.snapshot)?.snapshot?.conversationId;
+    const prevConvId =
+      turns
+        .slice(0, idx)
+        .reverse()
+        .find((t) => t.snapshot?.conversationId)?.snapshot?.conversationId || undefined;
     setTurns((prev) =>
       prev.map((t) =>
         t.id === turn.id
