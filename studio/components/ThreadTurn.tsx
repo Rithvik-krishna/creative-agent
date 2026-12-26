@@ -344,11 +344,75 @@ function CopyLinkButton({ url }: { url: string }) {
   );
 }
 
-const EDIT_CHIPS = [
-  { label: "Change background", prompt: "Change the background to " },
-  { label: "Warmer light", prompt: "Add warmer golden-hour lighting to this image." },
-  { label: "Make it 4:3", prompt: "Reframe this image in a 4:3 aspect ratio." },
-];
+interface EditChip {
+  label: string;
+  prompt: string;
+}
+
+function getEditChips(prompt: string, agentText?: string): EditChip[] {
+  const ctx = `${prompt} ${agentText ?? ""}`.toLowerCase();
+  const chips: EditChip[] = [];
+
+  if (/\b(poster|flyer|social|instagram|typography|logo|branding|label|cover|banner)\b/.test(ctx)) {
+    chips.push(
+      { label: "Change palette", prompt: "Restyle the colour palette to " },
+      { label: "Bolder type", prompt: "Make the typography bolder with stronger contrast." },
+      { label: "More breathing room", prompt: "Give the layout cleaner spacing and more breathing room." }
+    );
+  } else if (/\b(smoothie|coffee|food|drink|dish|cake|meal|pasta|latte|tea|cocktail|burger|pizza)\b/.test(ctx)) {
+    chips.push(
+      { label: "Moody cafe light", prompt: "Shift to warm, moody cafe lighting with rich shadows." },
+      { label: "Clean marble", prompt: "Place it on a bright white marble tabletop with soft daylight." },
+      { label: "Overhead angle", prompt: "Reframe as a crisp overhead flat-lay photograph." }
+    );
+  } else if (/\b(bottle|mug|product|packaging|bag|camera|espresso|watch|shoe|sneaker|headphones|perfume|jar|can)\b/.test(ctx)) {
+    chips.push(
+      { label: "Dark slate", prompt: "Change the surface and backdrop to dark matte slate." },
+      { label: "White studio", prompt: "Place the product on a clean minimalist white studio backdrop." },
+      { label: "Warmer light", prompt: "Add warmer golden-hour lighting and soft natural shadows." }
+    );
+  } else if (/\b(portrait|person|woman|man|girl|boy|cyclist|model|face|headshot|fashion)\b/.test(ctx)) {
+    chips.push(
+      { label: "Soft bokeh", prompt: "Blur the background with shallow depth of field while keeping the subject sharp." },
+      { label: "Studio key light", prompt: "Relight the portrait with soft studio key lighting." },
+      { label: "Change outfit", prompt: "Change the outfit to " }
+    );
+  } else if (/\b(interior|room|corner|armchair|sofa|kitchen|bedroom|living|studio|house|garden)\b/.test(ctx)) {
+    chips.push(
+      { label: "Golden hour sun", prompt: "Fill the space with warm late-afternoon golden-hour sunlight." },
+      { label: "Evening lamp light", prompt: "Turn this into a cosy evening scene with warm lamp light." },
+      { label: "Add plants", prompt: "Add lush indoor plants and natural textures." }
+    );
+  } else if (/\b(watercolour|watercolor|illustration|sketch|painting|anime|cartoon|oil paint|drawing)\b/.test(ctx)) {
+    chips.push(
+      { label: "Photorealistic", prompt: "Turn this into a realistic photograph while keeping the composition." },
+      { label: "Ink & wash", prompt: "Restyle as a crisp ink line drawing with soft watercolour washes." },
+      { label: "Richer texture", prompt: "Add finer texture and richer detail while keeping the same style." }
+    );
+  } else {
+    chips.push(
+      { label: "Change background", prompt: "Change the background to " },
+      { label: "Warmer light", prompt: "Add warmer golden-hour lighting to this image." },
+      { label: "Watercolour", prompt: "Turn this image into a soft watercolour illustration." }
+    );
+  }
+
+  if (/\b(square|1:1|instagram)\b/.test(ctx)) {
+    chips.push({ label: "Make it 4:3", prompt: "Reframe this image in a 4:3 aspect ratio." });
+  } else if (/\b4:3\b/.test(ctx)) {
+    chips.push({ label: "Make it 1:1", prompt: "Reframe this image in a 1:1 square aspect ratio." });
+  } else {
+    chips.push({ label: "Make it 4:3", prompt: "Reframe this image in a 4:3 aspect ratio." });
+  }
+
+  if (!chips.some((c) => c.label === "Change background")) {
+    chips.push({ label: "Change background", prompt: "Change the background to " });
+  } else {
+    chips.push({ label: "Cooler tones", prompt: "Shift the colour grading to crisp cooler tones." });
+  }
+
+  return chips.slice(0, 5);
+}
 
 export function ThreadTurn({
   turn,
@@ -520,7 +584,7 @@ export function ThreadTurn({
                 </div>
                 {snap?.phase === "finished" && (
                   <div className="edit-chips-row">
-                    {EDIT_CHIPS.map((chip) => (
+                    {getEditChips(turn.prompt, snap.text).map((chip) => (
                       <button
                         key={chip.label}
                         type="button"
