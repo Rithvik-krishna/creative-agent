@@ -917,6 +917,12 @@ h3 {
   }
 }
 
+.generating-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
 .btn-cancel-text {
   background: none;
   border: none;

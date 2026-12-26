@@ -29,6 +29,7 @@ export type PendingSubmission = {
 export type Turn = {
   id: string;
   prompt: string;
+  startedAt?: number;
   attachments?: Attachment[];
   models?: ModelSelection;
   skills?: string[];
@@ -192,61 +193,100 @@ function BeforeAfterSlider({
   );
 }
 
+function computeElapsedSeconds(startedAt?: number): number | null {
+  if (typeof startedAt !== "number" || !Number.isFinite(startedAt)) return null;
+  return Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+}
+
 function GeneratingPanel({
   active,
   isEdit,
+  startedAt,
+  cancelling,
+  onCancel,
+  onTryAgain,
 }: {
   active: boolean;
   isEdit: boolean;
+  startedAt?: number;
+  cancelling?: boolean;
+  onCancel: () => void;
+  onTryAgain: () => void;
 }) {
-  const [elapsed, setElapsed] = useState(0);
+  const [elapsed, setElapsed] = useState<number | null>(() => computeElapsedSeconds(startedAt));
 
   useEffect(() => {
-    if (!active) return;
-    setElapsed(0);
-    const id = setInterval(() => setElapsed((s) => s + 1), 1000);
+    setElapsed(computeElapsedSeconds(startedAt));
+    if (!active || typeof startedAt !== "number") return;
+    const id = setInterval(() => {
+      setElapsed(computeElapsedSeconds(startedAt));
+    }, 1000);
     return () => clearInterval(id);
-  }, [active]);
+  }, [active, startedAt]);
 
   return (
-    <div className="generating-panel" aria-live="polite">
-      <svg
-        className="generating-logo"
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 32 32"
-        aria-hidden="true"
-      >
-        <rect
-          x="4"
-          y="4"
-          width="18"
-          height="18"
-          rx="3"
-          fill="none"
-          stroke="#1F4BFF"
-          strokeWidth="3"
-        />
-        <rect
-          className="generating-logo-fill"
-          x="11"
-          y="11"
-          width="18"
-          height="18"
-          rx="3"
-          fill="#1F4BFF"
-        />
-      </svg>
-      <div className="generating-title">
-        {isEdit ? "Retaking your image" : "Making your image"}
-      </div>
-      <div className="generating-elapsed">{elapsed}s</div>
-      {elapsed >= 45 && (
-        <div className="generating-slow">
-          Still working. Larger images can take longer.
+    <div className="generating-wrap">
+      <div className="generating-panel" aria-live="polite">
+        <svg
+          className="generating-logo"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 32 32"
+          aria-hidden="true"
+        >
+          <rect
+            x="4"
+            y="4"
+            width="18"
+            height="18"
+            rx="3"
+            fill="none"
+            stroke="#1F4BFF"
+            strokeWidth="3"
+          />
+          <rect
+            className="generating-logo-fill"
+            x="11"
+            y="11"
+            width="18"
+            height="18"
+            rx="3"
+            fill="#1F4BFF"
+          />
+        </svg>
+        <div className="generating-title">
+          {isEdit ? "Retaking your image" : "Making your image"}
         </div>
-      )}
-      <div className="generating-sweep-track" aria-hidden="true">
-        <div className="generating-sweep-bar" />
+        {elapsed !== null && <div className="generating-elapsed">{elapsed}s</div>}
+        {elapsed !== null && elapsed >= 180 ? (
+          <div className="generating-slow">This is taking unusually long.</div>
+        ) : elapsed !== null && elapsed >= 45 ? (
+          <div className="generating-slow">
+            Still working. Larger images can take longer.
+          </div>
+        ) : null}
+        <div className="generating-sweep-track" aria-hidden="true">
+          <div className="generating-sweep-bar" />
+        </div>
+      </div>
+      <div className="generating-actions">
+        <button
+          type="button"
+          className="btn-cancel-text"
+          onClick={onCancel}
+          disabled={cancelling}
+        >
+          {cancelling ? "Cancelling…" : "Cancel"}
+        </button>
+        {elapsed !== null && elapsed >= 180 && (
+          <button
+            type="button"
+            className="btn-cancel-text"
+            onClick={onTryAgain}
+            disabled={cancelling}
+          >
+            Try again
+          </button>
+        )}
       </div>
     </div>
   );
@@ -321,6 +361,7 @@ export function ThreadTurn({
   onPreviewImage,
   onEditImage,
   onTryAgain,
+  onTryAgainRunning,
   onSavePrompt,
 }: {
   turn: Turn;
@@ -328,11 +369,12 @@ export function ThreadTurn({
   cancelling?: boolean;
   isPromptSaved: boolean;
   onRetry: (turn: Turn) => void;
-  onCancel: (responseId: string) => void;
+  onCancel: (responseId: string, turnId: string) => void;
   onAnswer: (turnId: string, responseId: string, inputRequestId: string, answer: AgentAnswer) => void;
   onPreviewImage: (url: string) => void;
   onEditImage: (url: string, label: string, presetPrompt?: string) => void;
   onTryAgain: (prompt: string) => void;
+  onTryAgainRunning: (turn: Turn) => void;
   onSavePrompt: (prompt: string) => void;
 }) {
   const snap = turn.snapshot;
@@ -416,19 +458,14 @@ export function ThreadTurn({
       {snap?.text && <CollapsibleText text={snap.text} />}
 
       {active && imageFiles.length === 0 && (
-        <div className="generating-wrap">
-          <GeneratingPanel active={active} isEdit={Boolean(sourceImageUrl)} />
-          {snap?.id && (
-            <button
-              type="button"
-              className="btn-cancel-text"
-              onClick={() => onCancel(snap.id)}
-              disabled={cancelling}
-            >
-              {cancelling ? "Cancelling…" : "Cancel"}
-            </button>
-          )}
-        </div>
+        <GeneratingPanel
+          active={active}
+          isEdit={Boolean(sourceImageUrl)}
+          startedAt={turn.startedAt}
+          cancelling={cancelling}
+          onCancel={() => onCancel(snap?.id ?? "", turn.id)}
+          onTryAgain={() => onTryAgainRunning(turn)}
+        />
       )}
 
       {imageFiles.length > 0 && (

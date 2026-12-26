@@ -12,16 +12,19 @@ export const ALLOWED_MODELS = new Set([
 ]);
 
 export const MODEL_POLICY_INSTRUCTION =
-  "Note: Still image output only (no video). Prefer fal-ai/flux/schnell, fal-ai/flux/dev, google/nano-banana-2.1, openai/gpt-image-2, google/nano-banana-2.1/edit, or openai/gpt-image-2/edit.";
+  "Note: Still image output only (no video). Prefer fal-ai/flux/schnell, fal-ai/flux/dev, google/nano-banana-2.1, openai/gpt-image-2, google/nano-banana-2.1/edit, or openai/gpt-image-2/edit. If video is requested, say this app makes images only. Do not offer to animate.";
 
 export const VIDEO_NOT_SUPPORTED_MESSAGE =
   "This version makes images only — video generation isn't enabled here. Try describing an image or uploading a photo to edit.";
 
 export function isVideoRequest(message: string): boolean {
-  return (
-    /\b(make|create|generate|render|produce|animate|turn\s+into|export)\b[\s\w,]*\b(video|videos|clip|clips|movie|reel|animation|mp4|webm)\b/i.test(
-      message
-    ) || /\b(text-to-video|image-to-video)\b/i.test(message)
+  const text = message.trim();
+  if (!text) return false;
+  if (/\b(text-to-video|image-to-video|make\s+it\s+move|animate\s+(?:this|it|the))\b/i.test(text)) {
+    return true;
+  }
+  return /\b(make|create|generate|render|produce|animate|turn\s+(?:this|it)\s+into|export|give|send|show|do|want|need|should\s+be)\b[^.!?\n]*\b(video|videos|clip|clips|movie|reel|animation|mp4|webm)\b(?!\s+(?:store|shop|camera|recorder|cassette|tape|game|arcade|rental|club|card|booth))/i.test(
+    text
   );
 }
 

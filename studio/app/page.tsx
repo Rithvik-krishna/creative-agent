@@ -55,7 +55,13 @@ const EXAMPLES = [
   },
 ];
 
-const TRY_PROMPTS = [
+type TryPrompt = {
+  label: string;
+  prompt: string;
+  needsPhoto: boolean;
+};
+
+const TEXT_TRY_PROMPTS: TryPrompt[] = [
   {
     label: "Poster",
     prompt:
@@ -81,6 +87,57 @@ const TRY_PROMPTS = [
     needsPhoto: false,
   },
   {
+    label: "Book cover",
+    prompt:
+      "Minimalist hardcover book cover with geometric Bauhaus shapes in ochre, ink black, and cream",
+    needsPhoto: false,
+  },
+  {
+    label: "Ceramics",
+    prompt:
+      "Overhead shot of handmade speckled stoneware bowls stacked on raw linen, soft daylight",
+    needsPhoto: false,
+  },
+  {
+    label: "Architecture",
+    prompt:
+      "Brutalist concrete courtyard with a single olive tree and sharp afternoon shadows",
+    needsPhoto: false,
+  },
+  {
+    label: "Menu card",
+    prompt:
+      "Clean bistro brunch menu card on textured ivory paper with a brass clip on dark wood",
+    needsPhoto: false,
+  },
+  {
+    label: "Botanical",
+    prompt:
+      "Macro studio photograph of water droplets on a monstera leaf, soft diffused backlight",
+    needsPhoto: false,
+  },
+  {
+    label: "Vinyl sleeve",
+    prompt:
+      "Jazz vinyl record sleeve mockup resting against a walnut speaker, warm lamp light",
+    needsPhoto: false,
+  },
+  {
+    label: "Street shot",
+    prompt:
+      "Rainy Tokyo alleyway at dusk with warm paper lanterns reflecting on wet cobblestones, 35mm",
+    needsPhoto: false,
+  },
+  {
+    label: "Skincare",
+    prompt:
+      "Frosted amber glass dropper bottle on travertine stone with crisp morning shadows",
+    needsPhoto: false,
+  },
+];
+
+const PHOTO_TRY_PROMPTS: TryPrompt[] = [
+  {
     label: "Edit my photo",
     prompt:
       "Replace the background with a clean studio backdrop and keep the subject unchanged",
@@ -91,7 +148,59 @@ const TRY_PROMPTS = [
     prompt: "Turn this photo into a soft watercolour illustration",
     needsPhoto: true,
   },
+  {
+    label: "Warm film look",
+    prompt:
+      "Give this photo warm Kodak Portra 400 film tones and subtle grain, keeping the scene intact",
+    needsPhoto: true,
+  },
+  {
+    label: "Remove clutter",
+    prompt:
+      "Clean up background distractions and keep the main subject sharp and untouched",
+    needsPhoto: true,
+  },
+  {
+    label: "Studio light",
+    prompt:
+      "Relight the subject with soft directional studio key light on a neutral charcoal background",
+    needsPhoto: true,
+  },
+  {
+    label: "Monochrome",
+    prompt:
+      "Convert this photo to high-contrast black and white editorial photography",
+    needsPhoto: true,
+  },
 ];
+
+const DEFAULT_TRY_PROMPTS: TryPrompt[] = [
+  ...TEXT_TRY_PROMPTS.slice(0, 4),
+  ...PHOTO_TRY_PROMPTS.slice(0, 2),
+];
+
+function sampleItems<T extends { prompt: string }>(
+  pool: T[],
+  count: number,
+  excludePrompts: Set<string>
+): T[] {
+  const fresh = pool.filter((item) => !excludePrompts.has(item.prompt));
+  const source = fresh.length >= count ? fresh : pool;
+  const copy = [...source];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, count);
+}
+
+function pickTryPrompts(prev?: TryPrompt[]): TryPrompt[] {
+  const exclude = new Set((prev ?? []).map((p) => p.prompt));
+  return [
+    ...sampleItems(TEXT_TRY_PROMPTS, 4, exclude),
+    ...sampleItems(PHOTO_TRY_PROMPTS, 2, exclude),
+  ];
+}
 
 function getLatestConversationImage(conv: StoredConversation): string | null {
   for (let i = conv.turns.length - 1; i >= 0; i--) {
@@ -284,6 +393,7 @@ export default function Page() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [requiresPhoto, setRequiresPhoto] = useState(false);
   const [savedPrompts, setSavedPrompts] = useState<string[]>([]);
+  const [tryPrompts, setTryPrompts] = useState<TryPrompt[]>(DEFAULT_TRY_PROMPTS);
 
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -393,7 +503,11 @@ export default function Page() {
     setTurns((prev) => prev.map((t) => (t.id === turnId ? { ...t, ...patch } : t)));
   }
 
-  async function readNdjsonStream(res: Response, turnId: string, clearPendingOnSnapshot = false) {
+  async function readNdjsonStream(
+    res: Response,
+    turnId: string,
+    clearPendingOnSnapshot = false
+  ): Promise<{ lastSnap?: Snapshot; hadError: boolean }> {
     if (!res.ok || !res.body) {
       if (res.status === 401) setEditingPasscode(true);
       const data = await res.json().catch(() => null);
@@ -402,15 +516,19 @@ export default function Page() {
 
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
+    let lastSnap: Snapshot | undefined;
+    let hadError = false;
     const handleLine = (line: string) => {
       if (!line.trim()) return;
       const data = JSON.parse(line) as Snapshot & { error?: { message: string } };
       if (data.id) {
+        lastSnap = data;
         updateTurn(turnId, {
           snapshot: data, // full snapshot: replace, never append
           ...(clearPendingOnSnapshot ? { pendingSubmission: undefined } : {}),
         });
       } else if (data.error) {
+        hadError = true;
         updateTurn(turnId, { error: data.error.message });
       }
     };
@@ -423,27 +541,46 @@ export default function Page() {
       for (const line of lines) handleLine(line);
     }
     if (buf.trim()) handleLine(buf);
+    return { lastSnap, hadError };
   }
 
-  async function resumeTurn(turnId: string, responseId: string, tokenOverride?: string) {
+  async function resumeTurn(
+    turnId: string,
+    responseId: string,
+    tokenOverride?: string,
+    attempt = 0
+  ) {
     streamAbortRef.current?.abort();
     const controller = new AbortController();
     streamAbortRef.current = controller;
     setBusy(true);
     updateTurn(turnId, { error: undefined });
+    let shouldReconnect = false;
     try {
       const res = await fetch(`/api/responses/${encodeURIComponent(responseId)}`, {
         headers: authHeaders(undefined, undefined, tokenOverride),
         signal: controller.signal,
       });
-      await readNdjsonStream(res, turnId);
+      const { lastSnap: streamSnap, hadError } = await readNdjsonStream(res, turnId);
+      if (
+        !hadError &&
+        !controller.signal.aborted &&
+        streamSnap?.id &&
+        isUnfinishedSnapshot(streamSnap) &&
+        attempt < 5
+      ) {
+        shouldReconnect = true;
+      }
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
         updateTurn(turnId, { error: (e as Error).message || "Failed to resume response." });
       }
     } finally {
       if (streamAbortRef.current === controller) streamAbortRef.current = null;
-      setBusy(false);
+      if (!shouldReconnect) setBusy(false);
+    }
+    if (shouldReconnect) {
+      await resumeTurn(turnId, responseId, tokenOverride, attempt + 1);
     }
   }
 
@@ -456,6 +593,7 @@ export default function Page() {
         : "dark";
     setTheme(savedTheme);
     document.documentElement.setAttribute("data-theme", savedTheme);
+    setTryPrompts(pickTryPrompts());
 
     const limit = loadSpendLimit();
     setSpendLimit(limit);
@@ -601,6 +739,7 @@ export default function Page() {
     streamAbortRef.current = controller;
     setBusy(true);
     updateTurn(turnId, { error: undefined, pendingSubmission: undefined });
+    let reconnectId: string | undefined;
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -623,14 +762,25 @@ export default function Page() {
           ...(turnSkills && turnSkills.length > 0 ? { skills: turnSkills } : {}),
         }),
       });
-      await readNdjsonStream(res, turnId);
+      const { lastSnap: streamSnap, hadError } = await readNdjsonStream(res, turnId);
+      if (
+        !hadError &&
+        !controller.signal.aborted &&
+        streamSnap?.id &&
+        isUnfinishedSnapshot(streamSnap)
+      ) {
+        reconnectId = streamSnap.id;
+      }
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
         updateTurn(turnId, { error: (e as Error).message || "Request failed." });
       }
     } finally {
       if (streamAbortRef.current === controller) streamAbortRef.current = null;
-      setBusy(false);
+      if (!reconnectId) setBusy(false);
+    }
+    if (reconnectId) {
+      await resumeTurn(turnId, reconnectId);
     }
   }
 
@@ -640,6 +790,7 @@ export default function Page() {
     streamAbortRef.current = controller;
     setBusy(true);
     updateTurn(turnId, { error: undefined, pendingSubmission: submission });
+    let reconnectId: string | undefined;
     try {
       const res = await fetch("/api/answer", {
         method: "POST",
@@ -647,19 +798,60 @@ export default function Page() {
         signal: controller.signal,
         body: JSON.stringify(submission),
       });
-      await readNdjsonStream(res, turnId, true);
+      const { lastSnap: streamSnap, hadError } = await readNdjsonStream(res, turnId, true);
+      if (
+        !hadError &&
+        !controller.signal.aborted &&
+        streamSnap?.id &&
+        isUnfinishedSnapshot(streamSnap)
+      ) {
+        reconnectId = streamSnap.id;
+      }
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
         updateTurn(turnId, { error: (e as Error).message || "Answer request failed." });
       }
     } finally {
       if (streamAbortRef.current === controller) streamAbortRef.current = null;
-      setBusy(false);
+      if (!reconnectId) setBusy(false);
+    }
+    if (reconnectId) {
+      await resumeTurn(turnId, reconnectId);
     }
   }
 
-  async function handleCancel(responseId: string) {
+  async function handleCancel(responseId: string, turnId: string) {
     if (cancelling) return;
+    if (!responseId) {
+      streamAbortRef.current?.abort();
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId
+            ? {
+                ...t,
+                snapshot: {
+                  id: `local_cancelled_${t.id}`,
+                  status: "cancelled",
+                  phase: "finished",
+                  conversationId: "",
+                  text: "",
+                  artifacts: [],
+                  finalArtifactIds: [],
+                  pending: [],
+                  operations: [],
+                  activities: [],
+                  activatedSkills: [],
+                  usage: null,
+                  error: null,
+                  isMock: false,
+                },
+              }
+            : t
+        )
+      );
+      setBusy(false);
+      return;
+    }
     setCancelling(true);
     try {
       const res = await fetch(`/api/responses/${encodeURIComponent(responseId)}/cancel`, {
@@ -800,9 +992,17 @@ export default function Page() {
     setShowSkillsPanel(false);
     setQueuedSkills([]);
     setUploadError(null);
+    const startedAt = Date.now();
     setTurns((prev) => [
       ...prev,
-      { id: turnId, prompt, attachments: turnAttachments, models: turnModels, skills: turnSkills },
+      {
+        id: turnId,
+        prompt,
+        startedAt,
+        attachments: turnAttachments,
+        models: turnModels,
+        skills: turnSkills,
+      },
     ]);
     void runTurn(turnId, prompt, turnAttachments, falConversationId, turnModels, turnSkills);
   }
@@ -815,6 +1015,7 @@ export default function Page() {
   ) {
     if (busy) return;
     activeUpdatedAtRef.current = Date.now();
+    updateTurn(turnId, { startedAt: Date.now() });
     const submission: PendingSubmission = {
       responseId,
       inputRequestId,
@@ -826,6 +1027,7 @@ export default function Page() {
 
   function handleRetry(turn: Turn) {
     if (busy) return;
+    updateTurn(turn.id, { startedAt: Date.now() });
     if (turn.pendingSubmission) {
       // Reuse the exact same idempotencyKey and body on retry.
       void submitAnswer(turn.id, turn.pendingSubmission);
@@ -841,6 +1043,33 @@ export default function Page() {
       .reverse()
       .find((t) => t.snapshot)?.snapshot?.conversationId;
     void runTurn(turn.id, turn.prompt, turn.attachments, prevConvId, turn.models, turn.skills);
+  }
+
+  async function handleTryAgainRunning(turn: Turn) {
+    await handleCancel(turn.snapshot?.id ?? "", turn.id);
+    const startedAt = Date.now();
+    const newTurnId = crypto.randomUUID();
+    activeUpdatedAtRef.current = startedAt;
+    const idx = turns.findIndex((t) => t.id === turn.id);
+    const prevConvId = turns
+      .slice(0, idx)
+      .reverse()
+      .find((t) => t.snapshot)?.snapshot?.conversationId;
+    setTurns((prev) =>
+      prev.map((t) =>
+        t.id === turn.id
+          ? {
+              id: newTurnId,
+              prompt: turn.prompt,
+              startedAt,
+              attachments: turn.attachments,
+              models: turn.models,
+              skills: turn.skills,
+            }
+          : t
+      )
+    );
+    void runTurn(newTurnId, turn.prompt, turn.attachments, prevConvId, turn.models, turn.skills);
   }
 
   function handleSaveLimit(e: React.FormEvent) {
@@ -922,6 +1151,7 @@ export default function Page() {
     setActiveConvId(crypto.randomUUID());
     setTurns([]);
     setUrlChatId(null);
+    setTryPrompts((prev) => pickTryPrompts(prev));
     setInput("");
     setAttachments([]);
     setRequiresPhoto(false);
@@ -1278,9 +1508,9 @@ export default function Page() {
                 <div className="try-section">
                   <div className="try-heading">Or try one of these</div>
                   <div className="try-grid">
-                    {TRY_PROMPTS.map((item) => (
+                    {tryPrompts.map((item) => (
                       <button
-                        key={item.label}
+                        key={`${item.label}-${item.prompt}`}
                         type="button"
                         className="try-row"
                         onClick={() => {
@@ -1350,6 +1580,7 @@ export default function Page() {
                   onPreviewImage={setPreviewUrl}
                   onEditImage={handleEditImage}
                   onTryAgain={handleTryAgain}
+                  onTryAgainRunning={(t) => void handleTryAgainRunning(t)}
                   onSavePrompt={handleSavePrompt}
                 />
               ))
