@@ -12,7 +12,7 @@ export const ALLOWED_MODELS = new Set([
 ]);
 
 export const MODEL_POLICY_INSTRUCTION =
-  "[System instruction: Use ONLY these image models: fal-ai/flux/schnell, fal-ai/flux/dev, google/nano-banana-2.1, openai/gpt-image-2 for text-to-image, and google/nano-banana-2.1/edit, openai/gpt-image-2/edit for editing. Never generate video or call any video model.]";
+  "Note: Still image output only (no video). Prefer fal-ai/flux/schnell, fal-ai/flux/dev, google/nano-banana-2.1, openai/gpt-image-2, google/nano-banana-2.1/edit, or openai/gpt-image-2/edit.";
 
 export const VIDEO_NOT_SUPPORTED_MESSAGE =
   "This version makes images only — video generation isn't enabled here. Try describing an image or uploading a photo to edit.";

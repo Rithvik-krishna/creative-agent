@@ -29,42 +29,94 @@ import {
 } from "@/lib/history";
 import type { Snapshot } from "@/lib/snapshot";
 
-const EXAMPLE_PROMPTS = [
-  "A product photo of a matte blue ceramic mug on warm oak",
-  "Editorial portrait of a cyclist at golden hour, 35mm film grain",
-  "Studio product shot of a vintage espresso machine on warm marble, soft rim light",
-  "Minimalist flat-lay of analog camera gear on dark slate, overhead softbox",
+const EXAMPLES = [
+  {
+    label: "Matte blue mug",
+    prompt: "A product photo of a matte blue ceramic mug on warm oak",
+    image: "/examples/example-1.png",
+  },
+  {
+    label: "Golden hour cyclist",
+    prompt: "Editorial portrait of a cyclist at golden hour, 35mm film grain",
+    image: "/examples/example-2.png",
+  },
+  {
+    label: "Vintage espresso",
+    prompt: "Studio product shot of a vintage espresso machine on warm marble, soft rim light",
+    image: "/examples/example-3.png",
+  },
+  {
+    label: "Camera flat-lay",
+    prompt: "Minimalist flat-lay of analog camera gear on dark slate, overhead softbox",
+    image: "/examples/example-4.png",
+  },
 ];
 
-function makeMugExampleSvg(colorTop: string, colorBot: string, handleColor: string, rimColor: string) {
-  return (
-    "data:image/svg+xml;utf8," +
-    encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
-        <defs>
-          <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#221e1b"/>
-            <stop offset="100%" stop-color="#4b3523"/>
-          </linearGradient>
-          <linearGradient id="mug" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="${colorTop}"/>
-            <stop offset="100%" stop-color="${colorBot}"/>
-          </linearGradient>
-        </defs>
-        <rect width="320" height="240" fill="url(#bg)"/>
-        <rect x="0" y="168" width="320" height="72" fill="#7c522d"/>
-        <ellipse cx="160" cy="176" rx="58" ry="11" fill="#3e2714" opacity="0.55"/>
-        <path d="M206 96 C234 96 234 146 206 146" fill="none" stroke="${handleColor}" stroke-width="11" stroke-linecap="round"/>
-        <rect x="112" y="78" width="96" height="96" rx="12" fill="url(#mug)"/>
-        <ellipse cx="160" cy="78" rx="48" ry="9" fill="${rimColor}"/>
-        <ellipse cx="160" cy="78" rx="40" ry="6" fill="#2a1d17"/>
-      </svg>`
-    )
-  );
+function getLatestConversationImage(conv: StoredConversation): string | null {
+  for (let i = conv.turns.length - 1; i >= 0; i--) {
+    const turn = conv.turns[i];
+    const artifacts = turn.snapshot?.artifacts ?? [];
+    for (let a = artifacts.length - 1; a >= 0; a--) {
+      const files = artifacts[a].files ?? [];
+      for (let f = files.length - 1; f >= 0; f--) {
+        const file = files[f];
+        if ((file.mime_type || "").startsWith("image") || artifacts[a].media_type === "image") {
+          return file.url;
+        }
+      }
+    }
+    const att = turn.attachments?.find(
+      (x) => x.kind !== "video" && !x.mimeType?.startsWith("video/")
+    );
+    if (att) return att.url;
+  }
+  return null;
 }
 
-const LOGIN_BEFORE_IMG = makeMugExampleSvg("#3b6ea5", "#1e3a5f", "#29527a", "#4b82bd");
-const LOGIN_AFTER_IMG = makeMugExampleSvg("#6f8f72", "#3e5942", "#4f7053", "#84a587");
+function ThemeToggle({
+  theme,
+  onToggle,
+}: {
+  theme: "dark" | "light";
+  onToggle: () => void;
+}) {
+  const isDark = theme === "dark";
+  return (
+    <button
+      type="button"
+      className="btn-theme-toggle"
+      onClick={onToggle}
+      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+    >
+      <svg
+        className={`theme-icon ${isDark ? "theme-icon-visible" : "theme-icon-hidden"}`}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+      </svg>
+      <svg
+        className={`theme-icon ${!isDark ? "theme-icon-visible" : "theme-icon-hidden"}`}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+      </svg>
+    </button>
+  );
+}
 
 export default function Page() {
   const [hydrated, setHydrated] = useState(false);
@@ -111,12 +163,14 @@ export default function Page() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
+  const accessTokenRef = useRef<string | null>(null);
 
   const lastSnap = [...turns].reverse().find((t) => t.snapshot)?.snapshot;
   const falConversationId = lastSnap?.conversationId;
@@ -132,7 +186,7 @@ export default function Page() {
     tokenOverride?: string
   ): Record<string, string> {
     const activeCode = codeOverride ?? passcode;
-    const token = tokenOverride ?? session?.access_token;
+    const token = tokenOverride ?? accessTokenRef.current ?? session?.access_token;
     return {
       ...(extra ?? {}),
       ...(activeCode ? { "x-app-passcode": activeCode } : {}),
@@ -189,7 +243,7 @@ export default function Page() {
           .reverse()
           .find((t) => isUnfinishedSnapshot(t.snapshot));
         if (unfinished?.snapshot?.id) {
-          void resumeTurn(unfinished.id, unfinished.snapshot.id);
+          void resumeTurn(unfinished.id, unfinished.snapshot.id, token);
         }
       } else {
         setActiveConvId(crypto.randomUUID());
@@ -236,7 +290,7 @@ export default function Page() {
     if (buf.trim()) handleLine(buf);
   }
 
-  async function resumeTurn(turnId: string, responseId: string) {
+  async function resumeTurn(turnId: string, responseId: string, tokenOverride?: string) {
     streamAbortRef.current?.abort();
     const controller = new AbortController();
     streamAbortRef.current = controller;
@@ -244,7 +298,7 @@ export default function Page() {
     updateTurn(turnId, { error: undefined });
     try {
       const res = await fetch(`/api/responses/${encodeURIComponent(responseId)}`, {
-        headers: authHeaders(),
+        headers: authHeaders(undefined, undefined, tokenOverride),
         signal: controller.signal,
       });
       await readNdjsonStream(res, turnId);
@@ -260,6 +314,14 @@ export default function Page() {
 
   // Load local preferences, watch Supabase auth session, and sync remote conversations.
   useEffect(() => {
+    const savedTheme =
+      typeof window !== "undefined" &&
+      window.localStorage.getItem("creative-agent:theme:v1") === "light"
+        ? "light"
+        : "dark";
+    setTheme(savedTheme);
+    document.documentElement.setAttribute("data-theme", savedTheme);
+
     const limit = loadSpendLimit();
     setSpendLimit(limit);
     setLimitDraft(String(limit));
@@ -278,6 +340,7 @@ export default function Page() {
     supabase.auth.getSession().then(({ data }) => {
       if (cancelled) return;
       const current = data.session;
+      accessTokenRef.current = current?.access_token ?? null;
       setSession(current);
       setAuthReady(true);
       setHydrated(true);
@@ -288,9 +351,17 @@ export default function Page() {
       }
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      const prevToken = accessTokenRef.current;
+      accessTokenRef.current = nextSession?.access_token ?? null;
       setSession(nextSession);
       if (nextSession?.access_token) {
+        if (event === "INITIAL_SESSION" && prevToken === nextSession.access_token) {
+          return;
+        }
+        if (event === "TOKEN_REFRESHED") {
+          return;
+        }
         void loadModels(savedPasscode, nextSession.access_token);
         void loadSkills(savedPasscode, undefined, nextSession.access_token);
         void syncRemoteConversations(nextSession.access_token, savedPasscode);
@@ -745,6 +816,17 @@ export default function Page() {
     }
   }
 
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      window.localStorage.setItem("creative-agent:theme:v1", next);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
   async function handleSignOut() {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
@@ -809,24 +891,25 @@ export default function Page() {
             <p className="auth-tagline">
               Describe an image, or upload a photo and say what to change.
             </p>
-            <div className="auth-example-card">
-              <div className="auth-example-grid">
-                <div className="auth-example-item">
-                  <span className="auth-example-badge">Before</span>
-                  <img src={LOGIN_BEFORE_IMG} alt="Original blue mug" />
-                </div>
-                <div className="auth-example-item">
-                  <span className="auth-example-badge auth-example-after">After</span>
-                  <img src={LOGIN_AFTER_IMG} alt="Edited sage green mug" />
-                </div>
+            <div className="auth-example-grid">
+              <div className="auth-example-item">
+                <span className="auth-example-badge">Before</span>
+                <img src="/examples/before.png" alt="Original example" />
               </div>
-              <div className="auth-example-prompt">
-                “Change the mug to matte sage green on warm oak”
+              <div className="auth-example-item">
+                <span className="auth-example-badge">After</span>
+                <img src="/examples/after.png" alt="Edited example" />
               </div>
+            </div>
+            <div className="auth-example-prompt">
+              Real example edit from Creative Agent Studio
             </div>
           </div>
 
           <form className="auth-card" onSubmit={handleAuthSubmit}>
+            <div className="auth-theme-row">
+              <ThemeToggle theme={theme} onToggle={toggleTheme} />
+            </div>
             <h2>Sign in</h2>
             <p className="auth-sub">Use your studio account to continue.</p>
             {authError && (
@@ -848,7 +931,7 @@ export default function Page() {
               className="question-text-input"
               value={authPassword}
               onChange={(e) => setAuthPassword(e.target.value)}
-              placeholder="Password (min 6 chars)"
+              placeholder="Password"
               minLength={6}
               required
             />
@@ -873,28 +956,36 @@ export default function Page() {
           {conversations.length === 0 ? (
             <div className="history-empty">No saved conversations yet</div>
           ) : (
-            conversations.map((conv) => (
-              <div
-                key={conv.id}
-                role="button"
-                tabIndex={0}
-                className={`history-item${conv.id === activeConvId ? " active" : ""}`}
-                onClick={() => handleSelectConversation(conv)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") handleSelectConversation(conv);
-                }}
-              >
-                <span className="history-item-title">{conv.title}</span>
-                <button
-                  type="button"
-                  className="history-item-del"
-                  aria-label={`Delete ${conv.title}`}
-                  onClick={(e) => handleDeleteConversation(e, conv.id)}
+            conversations.map((conv) => {
+              const thumb = getLatestConversationImage(conv);
+              return (
+                <div
+                  key={conv.id}
+                  role="button"
+                  tabIndex={0}
+                  className={`history-item${conv.id === activeConvId ? " active" : ""}`}
+                  onClick={() => handleSelectConversation(conv)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") handleSelectConversation(conv);
+                  }}
                 >
-                  ×
-                </button>
-              </div>
-            ))
+                  {thumb ? (
+                    <img src={thumb} alt="" className="history-thumb" />
+                  ) : (
+                    <span className="history-thumb-placeholder" aria-hidden="true" />
+                  )}
+                  <span className="history-item-title">{conv.title}</span>
+                  <button
+                    type="button"
+                    className="history-item-del"
+                    aria-label={`Delete ${conv.title}`}
+                    onClick={(e) => handleDeleteConversation(e, conv.id)}
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })
           )}
         </div>
       </aside>
@@ -915,6 +1006,7 @@ export default function Page() {
             </div>
           </div>
           <div className="header-right">
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
             <button type="button" className="btn-ghost" onClick={handleNewChat} disabled={busy || turns.length === 0}>
               New chat
             </button>
@@ -930,42 +1022,48 @@ export default function Page() {
         </header>
 
         <main className="thread-scroll">
-          {turns.length === 0 ? (
-            <div className="empty-state">
-              <h2>What would you like to create?</h2>
-              <p>Describe an image or visual edit. You can also upload reference images or paste an image URL.</p>
-              <div className="examples-wrap">
-                {EXAMPLE_PROMPTS.map((example) => (
-                  <button
-                    key={example}
-                    type="button"
-                    className="example-chip"
-                    onClick={() => setInput(example)}
-                  >
-                    {example}
-                  </button>
-                ))}
+          <div className="thread-inner">
+            {turns.length === 0 ? (
+              <div className="empty-state">
+                <h2 className="empty-heading">What are we making?</h2>
+                <div className="empty-examples-grid">
+                  {EXAMPLES.map((ex) => (
+                    <button
+                      key={ex.label}
+                      type="button"
+                      className="example-card"
+                      onClick={() => {
+                        setInput(ex.prompt);
+                        composerRef.current?.focus();
+                      }}
+                    >
+                      <img src={ex.image} alt={ex.label} className="example-thumb" />
+                      <span className="example-label">{ex.label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : (
-            turns.map((turn) => (
-              <ThreadTurn
-                key={turn.id}
-                turn={turn}
-                busy={busy}
-                cancelling={cancelling}
-                onRetry={handleRetry}
-                onCancel={handleCancel}
-                onAnswer={handleAnswer}
-                onPreviewImage={setPreviewUrl}
-                onEditImage={handleEditImage}
-              />
-            ))
-          )}
-          <div ref={endRef} />
+            ) : (
+              turns.map((turn) => (
+                <ThreadTurn
+                  key={turn.id}
+                  turn={turn}
+                  busy={busy}
+                  cancelling={cancelling}
+                  onRetry={handleRetry}
+                  onCancel={handleCancel}
+                  onAnswer={handleAnswer}
+                  onPreviewImage={setPreviewUrl}
+                  onEditImage={handleEditImage}
+                />
+              ))
+            )}
+            <div ref={endRef} />
+          </div>
         </main>
 
         <footer className="composer-wrap">
+          <div className="composer-inner">
           {spendError && (
             <div className="error-box" style={{ marginBottom: 10 }} role="alert">
               <span>{spendError}</span>
@@ -1271,6 +1369,7 @@ export default function Page() {
                 {busy ? "Working…" : "Send"}
               </button>
             </div>
+          </div>
           </div>
         </footer>
 
