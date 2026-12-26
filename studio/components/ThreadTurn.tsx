@@ -330,10 +330,34 @@ function CopyLinkButton({ url }: { url: string }) {
     }
   }
 
+  const label = status === "copied" ? "Link copied" : "Copy link";
+
   return (
     <span className="copy-link-wrap">
-      <button type="button" className="btn-media-action" onClick={() => void handleCopy()}>
-        {status === "copied" ? "Link copied" : "Copy link"}
+      <button
+        type="button"
+        className={`btn-icon-action${status === "copied" ? " is-copied" : ""}`}
+        aria-label={label}
+        title={label}
+        onClick={() => void handleCopy()}
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+        </svg>
+        <span className="action-tooltip" role={status === "copied" ? "status" : undefined}>
+          {label}
+        </span>
       </button>
       {status === "error" && (
         <span className="copy-link-error" role="alert">
@@ -416,6 +440,7 @@ function getEditChips(prompt: string, agentText?: string): EditChip[] {
 
 export function ThreadTurn({
   turn,
+  isLatestResult,
   busy,
   cancelling,
   isPromptSaved,
@@ -429,6 +454,7 @@ export function ThreadTurn({
   onSavePrompt,
 }: {
   turn: Turn;
+  isLatestResult?: boolean;
   busy: boolean;
   cancelling?: boolean;
   isPromptSaved: boolean;
@@ -511,11 +537,28 @@ export function ThreadTurn({
         <h2 className="turn-prompt">{turn.prompt}</h2>
         <button
           type="button"
-          className="btn-save-prompt"
+          className={`btn-save-prompt${isPromptSaved ? " is-saved" : ""}`}
+          aria-label={isPromptSaved ? "Prompt saved" : "Save prompt"}
+          title={isPromptSaved ? "Prompt saved" : "Save prompt"}
           onClick={() => onSavePrompt(turn.prompt)}
           disabled={isPromptSaved}
         >
-          {isPromptSaved ? "Saved ✓" : "Save prompt"}
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill={isPromptSaved ? "currentColor" : "none"}
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+          </svg>
+          <span className="action-tooltip">
+            {isPromptSaved ? "Prompt saved" : "Save prompt"}
+          </span>
         </button>
       </div>
 
@@ -534,61 +577,85 @@ export function ThreadTurn({
 
       {imageFiles.length > 0 && (
         <div ref={resultRef} className="media-stack">
-          {imageFiles.map(({ artifact, file, idx }) => {
+          {imageFiles.map(({ artifact, file, idx }, itemIndex) => {
             const key = `${artifact.id}-${idx}-${file.url}`;
             const label = `Image ${idx + 1}`;
+            const isLatestItem = Boolean(isLatestResult) && itemIndex === imageFiles.length - 1;
             return (
-              <div key={key} className="media-item">
-                {sourceImageUrl ? (
-                  <BeforeAfterSlider
-                    beforeUrl={sourceImageUrl}
-                    afterUrl={file.url}
-                    alt={label}
-                    onPreviewImage={onPreviewImage}
-                  />
-                ) : (
-                  <img
-                    className="media-thumb"
-                    src={file.url}
-                    alt={label}
-                    onClick={() => onPreviewImage(file.url)}
-                  />
-                )}
-                {metaParts.length > 0 && (
-                  <div className="turn-meta-line">
-                    {active && <span className="dot dot-pulse" />}
-                    <span>{metaParts.join(" · ")}</span>
+              <div
+                key={key}
+                className={`media-item${isLatestItem ? " media-item-latest" : ""}`}
+              >
+                <div className="media-frame">
+                  {sourceImageUrl ? (
+                    <BeforeAfterSlider
+                      beforeUrl={sourceImageUrl}
+                      afterUrl={file.url}
+                      alt={label}
+                      onPreviewImage={onPreviewImage}
+                    />
+                  ) : (
+                    <img
+                      className="media-thumb"
+                      src={file.url}
+                      alt={label}
+                      onClick={() => onPreviewImage(file.url)}
+                    />
+                  )}
+                  <div className="media-row-1">
+                    <div className="turn-meta-line">
+                      {active && <span className="dot dot-pulse" />}
+                      {metaParts.length > 0 && <span>{metaParts.join(" · ")}</span>}
+                    </div>
+                    <div className="media-actions">
+                      <button
+                        type="button"
+                        className="btn-icon-action"
+                        aria-label="Download"
+                        title="Download"
+                        onClick={() =>
+                          void downloadImageFile(
+                            file.url,
+                            getDownloadFilename(file.url, label, file.mime_type)
+                          )
+                        }
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                          <polyline points="7 10 12 15 17 10" />
+                          <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        <span className="action-tooltip">Download</span>
+                      </button>
+                      <CopyLinkButton url={file.url} />
+                      <button
+                        type="button"
+                        className="btn-edit-primary"
+                        onClick={() => onEditImage(file.url, label)}
+                      >
+                        Edit this
+                      </button>
+                    </div>
                   </div>
-                )}
-                <div className="media-actions">
-                  <button
-                    type="button"
-                    className="btn-media-action"
-                    onClick={() => onEditImage(file.url, label)}
-                  >
-                    Edit this
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-media-action"
-                    onClick={() =>
-                      void downloadImageFile(
-                        file.url,
-                        getDownloadFilename(file.url, label, file.mime_type)
-                      )
-                    }
-                  >
-                    Download
-                  </button>
-                  <CopyLinkButton url={file.url} />
                 </div>
                 {snap?.phase === "finished" && (
-                  <div className="edit-chips-row">
+                  <div className="media-try-row">
+                    <span className="media-try-label">Try:</span>
                     {getEditChips(turn.prompt, snap.text).map((chip) => (
                       <button
                         key={chip.label}
                         type="button"
-                        className="edit-chip"
+                        className="btn-try-link"
                         onClick={() => onEditImage(file.url, label, chip.prompt)}
                       >
                         {chip.label}

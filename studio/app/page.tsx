@@ -1571,23 +1571,35 @@ export default function Page() {
                 )}
               </div>
             ) : (
-              turns.map((turn) => (
-                <ThreadTurn
-                  key={turn.id}
-                  turn={turn}
-                  busy={busy}
-                  cancelling={cancelling}
-                  isPromptSaved={savedPrompts.includes(turn.prompt.trim())}
-                  onRetry={handleRetry}
-                  onCancel={handleCancel}
-                  onAnswer={handleAnswer}
-                  onPreviewImage={setPreviewUrl}
-                  onEditImage={handleEditImage}
-                  onTryAgain={handleTryAgain}
-                  onTryAgainRunning={(t) => void handleTryAgainRunning(t)}
-                  onSavePrompt={handleSavePrompt}
-                />
-              ))
+              (() => {
+                const latestResultTurnId = [...turns]
+                  .reverse()
+                  .find(
+                    (t) =>
+                      t.snapshot?.phase === "finished" &&
+                      t.snapshot.artifacts.some((a) =>
+                        a.files?.some((f) => f.mime_type.startsWith("image/"))
+                      )
+                  )?.id;
+                return turns.map((turn) => (
+                  <ThreadTurn
+                    key={turn.id}
+                    turn={turn}
+                    isLatestResult={turn.id === latestResultTurnId}
+                    busy={busy}
+                    cancelling={cancelling}
+                    isPromptSaved={savedPrompts.includes(turn.prompt.trim())}
+                    onRetry={handleRetry}
+                    onCancel={handleCancel}
+                    onAnswer={handleAnswer}
+                    onPreviewImage={setPreviewUrl}
+                    onEditImage={handleEditImage}
+                    onTryAgain={handleTryAgain}
+                    onTryAgainRunning={(t) => void handleTryAgainRunning(t)}
+                    onSavePrompt={handleSavePrompt}
+                  />
+                ));
+              })()
             )}
             <div ref={endRef} />
           </div>
