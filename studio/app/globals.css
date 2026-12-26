@@ -148,11 +148,13 @@ h3 {
 }
 
 .history-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 8px;
+  padding: 6px 8px;
   border-radius: 6px;
+  overflow: hidden;
   font-size: 13px;
   color: var(--text-muted);
   cursor: pointer;
@@ -164,16 +166,24 @@ h3 {
 }
 
 .history-item.active {
-  background: var(--bg);
+  background: rgba(31, 75, 255, 0.08);
   color: var(--text);
   font-weight: 500;
-  border-left: 3px solid var(--accent);
-  padding-left: 5px;
+}
+
+.history-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--accent);
 }
 
 .history-thumb {
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   border-radius: 4px;
   object-fit: cover;
   flex-shrink: 0;
@@ -181,13 +191,21 @@ h3 {
   background: var(--bg);
 }
 
-.history-thumb-placeholder {
-  width: 32px;
-  height: 32px;
+.history-thumb-fallback {
+  width: 40px;
+  height: 40px;
   border-radius: 4px;
   flex-shrink: 0;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--gen-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.history-thumb-fallback svg {
+  width: 18px;
+  height: 18px;
+  opacity: 0.45;
 }
 
 .history-item-title {
@@ -211,8 +229,16 @@ h3 {
 }
 
 .history-item:hover .history-item-del,
-.history-item:focus-within .history-item-del {
+.history-item:focus-visible .history-item-del,
+.history-item:has(:focus-visible) .history-item-del,
+.history-item-del:focus-visible {
   opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .history-item-del {
+    opacity: 1;
+  }
 }
 
 .history-item-del:hover {
@@ -416,6 +442,77 @@ h3 {
   color: var(--text);
 }
 
+.try-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.try-heading {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.try-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.try-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.try-row:hover {
+  border-color: var(--accent);
+  outline: 1px solid rgba(31, 75, 255, 0.25);
+  outline-offset: 0;
+}
+
+.try-arrow {
+  color: var(--accent-text);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.try-text {
+  min-width: 0;
+}
+
+.try-label {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.try-prompt {
+  color: var(--text-muted);
+}
+
+.composer-send-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.photo-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 /* Turns (flat on background, no cards inside cards) */
 .turn {
   display: flex;
@@ -550,19 +647,12 @@ h3 {
   50% { opacity: 0.3; }
 }
 
-.btn-cancel-inline {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--err);
-  border-radius: 4px;
-  padding: 2px 8px;
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.btn-cancel-inline:hover:not(:disabled) {
-  background: var(--surface);
+.cancelled-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 /* Media */
@@ -976,9 +1066,8 @@ h3 {
   font-size: 13px;
 }
 
-.question-text-input:focus {
+.question-text-input:focus-visible {
   border-color: var(--accent);
-  outline: none;
 }
 
 .question-footer {
@@ -1076,7 +1165,7 @@ h3 {
   padding: 12px 14px;
 }
 
-.composer-box:focus-within {
+.composer-box:has(:focus-visible) {
   border-color: var(--accent);
 }
 
@@ -1320,6 +1409,7 @@ h3 {
   position: absolute;
   top: 6px;
   left: 6px;
+  right: auto;
   background: var(--overlay-bg);
   color: var(--text);
   border: 1px solid var(--border);
@@ -1327,6 +1417,13 @@ h3 {
   padding: 2px 7px;
   font-size: 11px;
   font-weight: 600;
+}
+
+.auth-example-badge.ba-label-after {
+  left: 6px;
+  right: auto;
+  color: var(--accent-text);
+  border-color: var(--accent);
 }
 
 .auth-theme-row {
@@ -1378,6 +1475,9 @@ h3 {
   }
   .empty-examples-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .try-grid {
+    grid-template-columns: 1fr;
   }
   .auth-layout {
     grid-template-columns: 1fr;

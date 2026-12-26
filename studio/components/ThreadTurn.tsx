@@ -289,6 +289,7 @@ export function ThreadTurn({
   onAnswer,
   onPreviewImage,
   onEditImage,
+  onTryAgain,
 }: {
   turn: Turn;
   busy: boolean;
@@ -298,6 +299,7 @@ export function ThreadTurn({
   onAnswer: (turnId: string, responseId: string, inputRequestId: string, answer: AgentAnswer) => void;
   onPreviewImage: (url: string) => void;
   onEditImage: (url: string, label: string, presetPrompt?: string) => void;
+  onTryAgain: (prompt: string) => void;
 }) {
   const snap = turn.snapshot;
   const active = isActive(snap) && !turn.error;
@@ -454,7 +456,24 @@ export function ThreadTurn({
         </div>
       )}
 
-      {imageFiles.length === 0 && !active && metaParts.length > 0 && (
+      {snap?.status === "cancelled" && !active && (
+        <div className="cancelled-row">
+          <span>
+            {imageFiles.length === 0
+              ? "Cancelled. No image was made."
+              : "Cancelled."}
+          </span>
+          <button
+            type="button"
+            className="btn-media-action"
+            onClick={() => onTryAgain(turn.prompt)}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {imageFiles.length === 0 && !active && snap?.status !== "cancelled" && metaParts.length > 0 && (
         <div className="turn-meta-line">
           <span>{metaParts.join(" · ")}</span>
         </div>

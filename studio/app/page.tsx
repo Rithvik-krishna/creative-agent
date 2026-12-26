@@ -52,6 +52,44 @@ const EXAMPLES = [
   },
 ];
 
+const TRY_PROMPTS = [
+  {
+    label: "Poster",
+    prompt:
+      "A minimalist poster for a weekend coffee pop-up, bold type reading 'Slow Sundays', cream and cobalt blue",
+    needsPhoto: false,
+  },
+  {
+    label: "Social post",
+    prompt:
+      "A square Instagram post of a mango smoothie on a bright yellow backdrop, hard summer light",
+    needsPhoto: false,
+  },
+  {
+    label: "Interior",
+    prompt:
+      "A cosy reading corner with a green armchair, afternoon sun and lots of plants",
+    needsPhoto: false,
+  },
+  {
+    label: "Packaging",
+    prompt:
+      "A kraft paper coffee bag mockup with a simple blue label, studio product lighting",
+    needsPhoto: false,
+  },
+  {
+    label: "Edit my photo",
+    prompt:
+      "Replace the background with a clean studio backdrop and keep the subject unchanged",
+    needsPhoto: true,
+  },
+  {
+    label: "Restyle my photo",
+    prompt: "Turn this photo into a soft watercolour illustration",
+    needsPhoto: true,
+  },
+];
+
 function getLatestConversationImage(conv: StoredConversation): string | null {
   for (let i = conv.turns.length - 1; i >= 0; i--) {
     const turn = conv.turns[i];
@@ -202,6 +240,7 @@ export default function Page() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [requiresPhoto, setRequiresPhoto] = useState(false);
 
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -220,6 +259,7 @@ export default function Page() {
   const lastSnap = [...turns].reverse().find((t) => t.snapshot)?.snapshot;
   const falConversationId = lastSnap?.conversationId;
   const waitingForInput = lastSnap?.phase === "waiting_for_input";
+  const missingRequiredPhoto = requiresPhoto && attachments.length === 0;
   const activeConversationSkills = lastSnap?.activatedSkills ?? [];
   const allActiveSkills = Array.from(new Set([...activeConversationSkills, ...queuedSkills]));
   const { total: totalSpend, hasRealCost } = getTotalSpend(conversations);
@@ -684,7 +724,7 @@ export default function Page() {
 
   function handleSend() {
     const prompt = input.trim();
-    if (!prompt || busy || uploading || waitingForInput) return;
+    if (!prompt || busy || uploading || waitingForInput || missingRequiredPhoto) return;
     if (limitReached) {
       setSpendError(
         `Spend limit of $${spendLimit.toFixed(2)} reached ($${totalSpend.toFixed(2)} used). Raise the limit in the header or clear old chats to continue.`
@@ -708,6 +748,7 @@ export default function Page() {
     const turnSkills = allActiveSkills.length > 0 ? [...allActiveSkills] : undefined;
     setInput("");
     setAttachments([]);
+    setRequiresPhoto(false);
     setShowUrlBox(false);
     setUrlInput("");
     setShowSkillsPanel(false);
@@ -837,6 +878,7 @@ export default function Page() {
     setUrlChatId(null);
     setInput("");
     setAttachments([]);
+    setRequiresPhoto(false);
     setQueuedSkills([]);
     setShowSkillsPanel(false);
     setShowUrlBox(false);
@@ -946,6 +988,14 @@ export default function Page() {
       setInput(presetPrompt);
     }
     setUploadError(null);
+    setTimeout(() => {
+      composerRef.current?.focus();
+    }, 0);
+  }
+
+  function handleTryAgain(prompt: string) {
+    if (busy || waitingForInput) return;
+    setInput(prompt);
     setTimeout(() => {
       composerRef.current?.focus();
     }, 0);
@@ -1070,7 +1120,13 @@ export default function Page() {
                     if (e.key === "Enter" || e.key === " ") handleSelectConversation(conv);
                   }}
                 >
-                  {thumb && <img src={thumb} alt="" className="history-thumb" />}
+                  {thumb ? (
+                    <img src={thumb} alt="" className="history-thumb" />
+                  ) : (
+                    <span className="history-thumb-fallback" aria-hidden="true">
+                      <RetakeLogo />
+                    </span>
+                  )}
                   <span className="history-item-title">{conv.title}</span>
                   <button
                     type="button"
@@ -1127,6 +1183,7 @@ export default function Page() {
                       type="button"
                       className="example-card"
                       onClick={() => {
+                        setRequiresPhoto(false);
                         setInput(ex.prompt);
                         composerRef.current?.focus();
                       }}
@@ -1135,6 +1192,35 @@ export default function Page() {
                       <span className="example-label">{ex.label}</span>
                     </button>
                   ))}
+                </div>
+
+                <div className="try-section">
+                  <div className="try-heading">Or try one of these</div>
+                  <div className="try-grid">
+                    {TRY_PROMPTS.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        className="try-row"
+                        onClick={() => {
+                          setInput(item.prompt);
+                          setRequiresPhoto(item.needsPhoto);
+                          setTimeout(() => {
+                            composerRef.current?.focus();
+                          }, 0);
+                          if (item.needsPhoto && attachments.length === 0) {
+                            fileInputRef.current?.click();
+                          }
+                        }}
+                      >
+                        <span className="try-arrow" aria-hidden="true">→</span>
+                        <span className="try-text">
+                          <span className="try-label">{item.label}:</span>{" "}
+                          <span className="try-prompt">{item.prompt}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -1149,6 +1235,7 @@ export default function Page() {
                   onAnswer={handleAnswer}
                   onPreviewImage={setPreviewUrl}
                   onEditImage={handleEditImage}
+                  onTryAgain={handleTryAgain}
                 />
               ))
             )}
@@ -1456,14 +1543,25 @@ export default function Page() {
                   </select>
                 </label>
               </div>
-              <button
-                type="button"
-                className="btn-send"
-                onClick={handleSend}
-                disabled={busy || uploading || !input.trim() || waitingForInput}
-              >
-                {busy ? "Working…" : "Send"}
-              </button>
+              <div className="composer-send-wrap">
+                {missingRequiredPhoto && (
+                  <span className="photo-hint">Add a photo first</span>
+                )}
+                <button
+                  type="button"
+                  className="btn-send"
+                  onClick={handleSend}
+                  disabled={
+                    busy ||
+                    uploading ||
+                    !input.trim() ||
+                    waitingForInput ||
+                    missingRequiredPhoto
+                  }
+                >
+                  {busy ? "Working…" : "Send"}
+                </button>
+              </div>
             </div>
           </div>
           </div>
