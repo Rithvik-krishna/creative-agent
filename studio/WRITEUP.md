@@ -1,25 +1,34 @@
 # Retake — Write-Up
 
-## Version 1 (shipped)
-Streaming chat (`application/x-ndjson`), image generation and editing, clarification questions and approvals, image upload and URL attach, conversation history with auto-resume, cancel, and idempotent retry.
-
-## Version 2 (shipped)
-Supabase email/password login, cross-device `conversations` table with Row-Level Security, server-only `response_owners` ownership checks, images-only model enforcement (`fal-ai/flux/schnell` pinned default), **Edit this** workflow, and **Before / After** toggle on edited results.
-
 ## User problems
-- First-time users don't know what to ask for — solved with a sign-in before/after showcase and clickable image example prompts.
-- Generation takes time, and a silent screen looks broken — solved with live status pills, operation progress bars, and auto-resume on reload.
-- Iterating on an image shouldn't require re-uploading — solved with **Edit this** (attaches the result straight to the composer) and a **Before / After** toggle.
+- First-time users don't know what to ask for, especially when starting from a blank prompt.
+- Image generation takes time, and a silent or frozen screen looks broken.
+- Iterating on a result shouldn't force users to download and re-upload every image.
+- Refreshing the page or switching devices shouldn't lose active runs or past work.
 
-## Architecture & Key Decisions
-1. **Server-only secrets & streaming**: `FAL_KEY` and `SUPABASE_SERVICE_ROLE_KEY` never leave the server. `/api/*` routes stream full `Snapshot` objects (`toSnapshot`) as NDJSON, and the client replaces turn state on every snapshot rather than appending text.
-2. **Auth & strict ownership (`requireAuth` + `response_owners`)**: Every `/api/*` route verifies the Supabase Bearer JWT (`requireAuth`). `conversations` is protected by RLS (`auth.uid() = user_id`), while response ownership lives in a separate `response_owners` table with RLS enabled and no client policies—only the server reads/writes it via the service-role key before `retrieve`, `answer`, `cancel`, or continuing a `conversationId`.
-3. **Images-only enforcement**: `POST /api/chat` pins `text-to-image` to `fal-ai/flux/schnell` (overridable only from the 4 allowed image models), prepends a server-side policy instruction (hidden from the chat bubble), returns a friendly note on video requests, and cancels any operation whose model name is outside the 6 allowed image/edit models.
-4. **Idempotent answering & cancellation**: Pending answers carry a `crypto.randomUUID()` `idempotencyKey` reused on retry. Cancelling calls `fal.agent.responses.cancel(id)` on the server before aborting the local stream.
+## Features chosen and why
+- **Examples & "Or try one of these"**: Real before/after showcase on sign-in plus clickable image and photo-edit prompts (which open the file picker when a photo is required) solve the blank-page problem.
+- **Calm generating state & auto-resume**: A `4:3` animated logo panel with an indeterminate sweep bar and elapsed-seconds timer (plus `"Still working..."` after `45s`) reassures users during generation, while `/?chat=<id>` URLs and `GET /api/responses/[id]` resume unfinished runs after a reload.
+- **Edit this, quick chips & Before/After**: One-click **Edit this** and follow-up chips (`Change background`, `Warmer light`, `Make it 4:3`) keep iteration inside the thread. Edited results show a **Before / After** drag slider when aspect ratios match (within `0.05`) and fall back to a top-aligned, uncropped side-by-side view when they differ.
+- **Supabase auth & strict ownership**: Keeps history across devices under RLS (`conversations`), while a server-only `response_owners` table blocks one user from retrieving, answering, cancelling, or continuing another user's response.
+
+## Version 1
+- Email/password login via Supabase and cross-device chat history (`/?chat=<id>`)
+- Streaming image generation and editing (`fal-ai/flux/schnell` default, plus `fal-ai/flux/dev`, `google/nano-banana-2.1`, `openai/gpt-image-2`, and their `/edit` variants)
+- Interactive clarification questions (`multiple`, `allow_text`) and approvals
+- Image upload and URL attach, **Edit this**, quick edit chips, **Before / After** slider or side-by-side comparison, direct download, copy image link, saved prompts (this browser only), cancel, and retry
+- Dark/light theme toggle, offline mock mode (`MOCK_AGENT=1`), and per-IP rate limiting
+
+## Version 2
+- **Video generation and upload**: creators need motion (our key has no video models)
+- **Cost shown before generating**: users know the price before paying
+- **Saved skills**: repeat a favourite look in one click
+- **Shareable result links**: send work to a client without downloading
+- **Audio and 3D**: more formats in the same chat
 
 ## Trade-offs
-- `response_owners` uses a server-side service-role lookup so a user cannot spoof ownership by writing another user's `response_id` into their own `conversations` JSON.
-- Image-only enforcement cancels disallowed operations during streaming, which protects the key but assumes the agent emits `fal.operation` items before completing.
+- **Separate `response_owners` table over storing `response_id` inside `conversations`**: Prevents a user from spoofing ownership by writing someone else's `response_id` into their own `conversations` JSON, at the cost of one extra service-role lookup per `retrieve`/`answer`/`cancel`.
+- **Stream-time model enforcement**: Cancelling a disallowed operation during streaming protects the image-only key without needing a custom fal proxy, assuming the agent emits `fal.operation` events before completing.
+- **In-memory rate limiting**: Simple per-IP buckets in `lib/guard.ts` require no Redis in V1, but reset across serverless cold starts.
 
 ## What I learned
-[Add after live testing]

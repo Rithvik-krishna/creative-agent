@@ -6,6 +6,8 @@ import { checkPasscode } from "@/lib/guard";
 import { requireAuth, verifyResponseOwnership } from "@/lib/supabase";
 import { inspectSnapshotOperations } from "@/lib/policy";
 
+export const maxDuration = 300;
+
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> }

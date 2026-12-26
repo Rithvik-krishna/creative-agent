@@ -21,9 +21,12 @@ import {
   isUnfinishedSnapshot,
   loadConversations,
   loadPasscode,
+  loadSavedPrompts,
   loadSpendLimit,
+  MAX_SAVED_PROMPTS,
   saveConversations,
   savePasscode,
+  saveSavedPrompts,
   saveSpendLimit,
   type StoredConversation,
 } from "@/lib/history";
@@ -280,6 +283,7 @@ export default function Page() {
   const [authBusy, setAuthBusy] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [requiresPhoto, setRequiresPhoto] = useState(false);
+  const [savedPrompts, setSavedPrompts] = useState<string[]>([]);
 
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -477,6 +481,7 @@ export default function Page() {
       setHydrated(true);
       if (current?.access_token) {
         syncedUserRef.current = current.user.id;
+        setSavedPrompts(loadSavedPrompts(current.user.id));
         void loadModels(savedPasscode, current.access_token);
         void loadSkills(savedPasscode, undefined, current.access_token);
         void syncRemoteConversations(current.access_token, savedPasscode);
@@ -495,11 +500,13 @@ export default function Page() {
           return;
         }
         syncedUserRef.current = nextSession.user.id;
+        setSavedPrompts(loadSavedPrompts(nextSession.user.id));
         void loadModels(savedPasscode, nextSession.access_token);
         void loadSkills(savedPasscode, undefined, nextSession.access_token);
         void syncRemoteConversations(nextSession.access_token, savedPasscode);
       } else {
         syncedUserRef.current = null;
+        setSavedPrompts([]);
         setConversations([]);
         setTurns([]);
         setActiveConvId(crypto.randomUUID());
@@ -1040,6 +1047,28 @@ export default function Page() {
     }, 0);
   }
 
+  function handleSavePrompt(prompt: string) {
+    const userId = session?.user?.id;
+    const trimmed = prompt.trim();
+    if (!userId || !trimmed) return;
+    setSavedPrompts((prev) => {
+      if (prev.includes(trimmed)) return prev;
+      const next = [trimmed, ...prev].slice(0, MAX_SAVED_PROMPTS);
+      saveSavedPrompts(userId, next);
+      return next;
+    });
+  }
+
+  function handleDeleteSavedPrompt(prompt: string) {
+    const userId = session?.user?.id;
+    if (!userId) return;
+    setSavedPrompts((prev) => {
+      const next = prev.filter((p) => p !== prompt);
+      saveSavedPrompts(userId, next);
+      return next;
+    });
+  }
+
   if (!authReady) {
     return (
       <div className="auth-shell">
@@ -1274,6 +1303,38 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
+
+                {savedPrompts.length > 0 && (
+                  <div className="try-section">
+                    <div className="try-heading">Your saved prompts</div>
+                    <div className="saved-prompts-list">
+                      {savedPrompts.map((prompt) => (
+                        <div key={prompt} className="saved-prompt-item">
+                          <button
+                            type="button"
+                            className="saved-prompt-btn"
+                            onClick={() => {
+                              setRequiresPhoto(false);
+                              setInput(prompt);
+                              composerRef.current?.focus();
+                            }}
+                          >
+                            <span className="try-arrow" aria-hidden="true">→</span>
+                            <span className="saved-prompt-text">{prompt}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="saved-prompt-del"
+                            aria-label={`Delete saved prompt: ${prompt}`}
+                            onClick={() => handleDeleteSavedPrompt(prompt)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               turns.map((turn) => (
@@ -1282,12 +1343,14 @@ export default function Page() {
                   turn={turn}
                   busy={busy}
                   cancelling={cancelling}
+                  isPromptSaved={savedPrompts.includes(turn.prompt.trim())}
                   onRetry={handleRetry}
                   onCancel={handleCancel}
                   onAnswer={handleAnswer}
                   onPreviewImage={setPreviewUrl}
                   onEditImage={handleEditImage}
                   onTryAgain={handleTryAgain}
+                  onSavePrompt={handleSavePrompt}
                 />
               ))
             )}

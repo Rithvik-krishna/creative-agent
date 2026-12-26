@@ -53,6 +53,8 @@ function buildModelOverrides(
   return Object.keys(groups).length > 0 ? { groups } : undefined;
 }
 
+export const maxDuration = 300;
+
 export async function POST(req: Request) {
   const blocked = checkRequestGuard(req);
   if (blocked) return blocked;

@@ -112,3 +112,36 @@ export function savePasscode(code: string): void {
     // Ignore storage errors.
   }
 }
+
+export const MAX_SAVED_PROMPTS = 6;
+
+function savedPromptsKey(userId: string): string {
+  return `creative-agent:saved-prompts:v1:${userId}`;
+}
+
+export function loadSavedPrompts(userId?: string | null): string[] {
+  if (typeof window === "undefined" || !userId) return [];
+  try {
+    const raw = window.localStorage.getItem(savedPromptsKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+      .slice(0, MAX_SAVED_PROMPTS);
+  } catch {
+    return [];
+  }
+}
+
+export function saveSavedPrompts(userId: string, prompts: string[]): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    window.localStorage.setItem(
+      savedPromptsKey(userId),
+      JSON.stringify(prompts.slice(0, MAX_SAVED_PROMPTS))
+    );
+  } catch {
+    // Ignore storage errors.
+  }
+}

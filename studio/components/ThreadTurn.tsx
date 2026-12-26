@@ -274,6 +274,36 @@ function CollapsibleText({ text }: { text: string }) {
   );
 }
 
+function CopyLinkButton({ url }: { url: string }) {
+  const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
+
+  async function handleCopy() {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(url);
+      setStatus("copied");
+      setTimeout(() => setStatus("idle"), 2000);
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  return (
+    <span className="copy-link-wrap">
+      <button type="button" className="btn-media-action" onClick={() => void handleCopy()}>
+        {status === "copied" ? "Link copied" : "Copy link"}
+      </button>
+      {status === "error" && (
+        <span className="copy-link-error" role="alert">
+          Couldn&apos;t copy link.
+        </span>
+      )}
+    </span>
+  );
+}
+
 const EDIT_CHIPS = [
   { label: "Change background", prompt: "Change the background to " },
   { label: "Warmer light", prompt: "Add warmer golden-hour lighting to this image." },
@@ -284,22 +314,26 @@ export function ThreadTurn({
   turn,
   busy,
   cancelling,
+  isPromptSaved,
   onRetry,
   onCancel,
   onAnswer,
   onPreviewImage,
   onEditImage,
   onTryAgain,
+  onSavePrompt,
 }: {
   turn: Turn;
   busy: boolean;
   cancelling?: boolean;
+  isPromptSaved: boolean;
   onRetry: (turn: Turn) => void;
   onCancel: (responseId: string) => void;
   onAnswer: (turnId: string, responseId: string, inputRequestId: string, answer: AgentAnswer) => void;
   onPreviewImage: (url: string) => void;
   onEditImage: (url: string, label: string, presetPrompt?: string) => void;
   onTryAgain: (prompt: string) => void;
+  onSavePrompt: (prompt: string) => void;
 }) {
   const snap = turn.snapshot;
   const active = isActive(snap) && !turn.error;
@@ -367,7 +401,17 @@ export function ThreadTurn({
         </div>
       )}
 
-      <h2 className="turn-prompt">{turn.prompt}</h2>
+      <div className="turn-prompt-row">
+        <h2 className="turn-prompt">{turn.prompt}</h2>
+        <button
+          type="button"
+          className="btn-save-prompt"
+          onClick={() => onSavePrompt(turn.prompt)}
+          disabled={isPromptSaved}
+        >
+          {isPromptSaved ? "Saved ✓" : "Save prompt"}
+        </button>
+      </div>
 
       {snap?.text && <CollapsibleText text={snap.text} />}
 
@@ -435,6 +479,7 @@ export function ThreadTurn({
                   >
                     Download
                   </button>
+                  <CopyLinkButton url={file.url} />
                 </div>
                 {snap?.phase === "finished" && (
                   <div className="edit-chips-row">

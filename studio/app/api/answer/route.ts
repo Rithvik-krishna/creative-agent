@@ -25,6 +25,8 @@ function isValidAnswer(answer: unknown): answer is AgentAnswer {
   return false;
 }
 
+export const maxDuration = 300;
+
 export async function POST(req: Request) {
   const blocked = checkRequestGuard(req);
   if (blocked) return blocked;
