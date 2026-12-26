@@ -32,7 +32,7 @@ import type { Snapshot } from "@/lib/snapshot";
 const EXAMPLE_PROMPTS = [
   "A product photo of a matte blue ceramic mug on warm oak",
   "Editorial portrait of a cyclist at golden hour, 35mm film grain",
-  "5-second smooth camera orbit around a vintage espresso machine, warm studio light",
+  "Studio product shot of a vintage espresso machine on warm marble, soft rim light",
   "Ambient lo-fi synth track with soft rain and warm Rhodes chords",
   "Generate a 3D GLB model of a retro sci-fi handheld radio",
 ];
@@ -942,7 +942,7 @@ export default function Page() {
           {turns.length === 0 ? (
             <div className="empty-state">
               <h2>What would you like to create?</h2>
-              <p>Describe an image, video, or creative workflow. You can also upload reference images or paste an image URL.</p>
+              <p>Describe an image or visual edit. You can also upload reference images or paste an image URL.</p>
               <div className="examples-wrap">
                 {EXAMPLE_PROMPTS.map((example) => (
                   <button

@@ -4,6 +4,7 @@ import { formatAgentError } from "@/lib/errors";
 import { isMockMode, mockAnswerStream } from "@/lib/mock";
 import { checkPasscode } from "@/lib/guard";
 import { requireAuth, verifyResponseOwnership } from "@/lib/supabase";
+import { inspectSnapshotOperations } from "@/lib/policy";
 
 export async function GET(
   req: Request,
@@ -31,20 +32,53 @@ export async function GET(
   }
 
   const enc = new TextEncoder();
+  const seenOpModels = new Set<string>();
   const body = new ReadableStream({
     async start(c) {
       const send = (d: unknown) => c.enqueue(enc.encode(JSON.stringify(d) + "\n"));
+      const cancelResponse = async (respId: string) => {
+        if (!isMockMode()) {
+          await fal.agent.responses.cancel(respId).catch(() => {});
+        }
+      };
       try {
         if (isMockMode()) {
           for await (const snap of mockAnswerStream(id, { kind: "approval", decision: "approve" })) {
+            const policyErr = await inspectSnapshotOperations(snap, seenOpModels, cancelResponse);
+            if (policyErr) {
+              send({ error: { message: policyErr } });
+              break;
+            }
             send(snap);
           }
         } else {
           const current = await fal.agent.responses.retrieve(id);
-          send(toSnapshot(current));
-          if (current.fal.phase !== "finished" && current.fal.phase !== "waiting_for_input") {
-            const stream = fal.agent.responses.stream(id);
-            for await (const r of stream) send(toSnapshot(r));
+          const currentSnap = toSnapshot(current);
+          const initialErr = await inspectSnapshotOperations(
+            currentSnap,
+            seenOpModels,
+            cancelResponse
+          );
+          if (initialErr) {
+            send({ error: { message: initialErr } });
+          } else {
+            send(currentSnap);
+            if (current.fal.phase !== "finished" && current.fal.phase !== "waiting_for_input") {
+              const stream = fal.agent.responses.stream(id);
+              for await (const r of stream) {
+                const snap = toSnapshot(r);
+                const policyErr = await inspectSnapshotOperations(
+                  snap,
+                  seenOpModels,
+                  cancelResponse
+                );
+                if (policyErr) {
+                  send({ error: { message: policyErr } });
+                  break;
+                }
+                send(snap);
+              }
+            }
           }
         }
       } catch (e) {

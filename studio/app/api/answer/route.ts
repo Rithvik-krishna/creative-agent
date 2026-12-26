@@ -5,6 +5,7 @@ import { formatAgentError } from "@/lib/errors";
 import { isMockMode, mockAnswerStream } from "@/lib/mock";
 import { checkRequestGuard } from "@/lib/guard";
 import { requireAuth, verifyResponseOwnership } from "@/lib/supabase";
+import { inspectSnapshotOperations } from "@/lib/policy";
 
 function isValidAnswer(answer: unknown): answer is AgentAnswer {
   if (!answer || typeof answer !== "object") return false;
@@ -56,15 +57,26 @@ export async function POST(req: Request) {
   if (forbidden) return forbidden;
 
   const enc = new TextEncoder();
+  const seenOpModels = new Set<string>();
   const body = new ReadableStream({
     async start(c) {
       const send = (d: unknown) => c.enqueue(enc.encode(JSON.stringify(d) + "\n"));
+      const cancelResponse = async (id: string) => {
+        if (!isMockMode()) {
+          await fal.agent.responses.cancel(id).catch(() => {});
+        }
+      };
       try {
         if (isMockMode()) {
           if (responseId.includes("fail")) {
             throw new Error("Mock answer failure.");
           }
           for await (const snap of mockAnswerStream(responseId, answer)) {
+            const policyErr = await inspectSnapshotOperations(snap, seenOpModels, cancelResponse);
+            if (policyErr) {
+              send({ error: { message: policyErr } });
+              break;
+            }
             send(snap);
           }
         } else {
@@ -74,7 +86,15 @@ export async function POST(req: Request) {
             { idempotencyKey }
           );
           const stream = fal.agent.responses.stream(responseId);
-          for await (const r of stream) send(toSnapshot(r));
+          for await (const r of stream) {
+            const snap = toSnapshot(r);
+            const policyErr = await inspectSnapshotOperations(snap, seenOpModels, cancelResponse);
+            if (policyErr) {
+              send({ error: { message: policyErr } });
+              break;
+            }
+            send(snap);
+          }
         }
       } catch (e) {
         console.error(e);

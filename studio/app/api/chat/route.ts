@@ -9,6 +9,11 @@ import { formatAgentError } from "@/lib/errors";
 import { isMockMode, mockChatStream } from "@/lib/mock";
 import { checkRequestGuard } from "@/lib/guard";
 import { registerResponseOwnership, requireAuth, verifyConversationOwnership } from "@/lib/supabase";
+import {
+  inspectSnapshotOperations,
+  MODEL_POLICY_INSTRUCTION,
+  PINNED_TEXT_TO_IMAGE_MODEL,
+} from "@/lib/policy";
 
 type AttachmentPayload = {
   url: string;
@@ -111,6 +116,8 @@ export async function POST(req: Request) {
   }
 
   const generationOverrides = buildModelOverrides(models);
+  // Keep the policy instruction server-side so it never appears in the user's visible chat bubble.
+  const promptWithPolicy = `${MODEL_POLICY_INSTRUCTION}\n\n${message}`;
 
   const input: AgentRequest["input"] =
     validAttachments.length > 0
@@ -118,7 +125,7 @@ export async function POST(req: Request) {
           {
             role: "user",
             content: [
-              { type: "input_text", text: message },
+              { type: "input_text", text: promptWithPolicy },
               ...validAttachments.map((a): AgentInputContent =>
                 isVideoAttachment(a)
                   ? {
@@ -131,10 +138,11 @@ export async function POST(req: Request) {
             ],
           },
         ]
-      : message;
+      : promptWithPolicy;
 
   const enc = new TextEncoder();
   let registeredId: string | null = null;
+  const seenOpModels = new Set<string>();
 
   const body = new ReadableStream({
     async start(c) {
@@ -144,10 +152,20 @@ export async function POST(req: Request) {
         registeredId = responseId;
         await registerResponseOwnership(authRes.auth, responseId, falConvId);
       };
+      const cancelResponse = async (id: string) => {
+        if (!isMockMode()) {
+          await fal.agent.responses.cancel(id).catch(() => {});
+        }
+      };
       try {
         if (isMockMode()) {
           for await (const snap of mockChatStream(message, conversationId, validSkills)) {
             if (snap.id) await ensureOwned(snap.id, snap.conversationId || conversationId || "");
+            const policyErr = await inspectSnapshotOperations(snap, seenOpModels, cancelResponse);
+            if (policyErr) {
+              send({ error: { message: policyErr } });
+              break;
+            }
             send(snap);
           }
         } else {
@@ -156,15 +174,24 @@ export async function POST(req: Request) {
             ...(conversationId ? { conversation: conversationId } : {}),
             fal: {
               on_ambiguity: "ask",
-              ...(generationOverrides
-                ? { generation_settings_overrides: generationOverrides }
-                : {}),
+              generation_settings_overrides: {
+                ...(generationOverrides ?? {}),
+                groups: {
+                  ...(generationOverrides?.groups ?? {}),
+                  "text-to-image": { model: PINNED_TEXT_TO_IMAGE_MODEL },
+                },
+              },
               ...(validSkills.length > 0 ? { skills: validSkills } : {}),
             },
           });
           for await (const r of stream) {
             const snap = toSnapshot(r);
             if (snap.id) await ensureOwned(snap.id, snap.conversationId || conversationId || "");
+            const policyErr = await inspectSnapshotOperations(snap, seenOpModels, cancelResponse);
+            if (policyErr) {
+              send({ error: { message: policyErr } });
+              break;
+            }
             send(snap);
           }
         }
