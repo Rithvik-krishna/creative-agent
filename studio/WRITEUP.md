@@ -1,4 +1,4 @@
-# Creative Agent Studio — Write-Up
+# Retake — Write-Up
 
 ## Version 1 (shipped)
 Streaming chat (`application/x-ndjson`), image generation and editing, clarification questions and approvals, image upload and URL attach, conversation history with auto-resume, cancel, and idempotent retry.

@@ -1,4 +1,4 @@
-# Creative Agent Studio
+# Retake
 
 An authenticated Next.js (App Router) + TypeScript image-creation and photo-editing studio powered by `@fal-ai/client@1.11.0-alpha.4` and Supabase.
 
