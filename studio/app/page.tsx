@@ -73,6 +73,29 @@ function getLatestConversationImage(conv: StoredConversation): string | null {
   return null;
 }
 
+function RetakeLogo() {
+  return (
+    <svg
+      className="brand-logo"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+    >
+      <rect
+        x="4"
+        y="4"
+        width="18"
+        height="18"
+        rx="3"
+        fill="none"
+        stroke="#1F4BFF"
+        strokeWidth="3"
+      />
+      <rect x="11" y="11" width="18" height="18" rx="3" fill="#1F4BFF" />
+    </svg>
+  );
+}
+
 function ThemeToggle({
   theme,
   onToggle,
@@ -116,6 +139,21 @@ function ThemeToggle({
       </svg>
     </button>
   );
+}
+
+function getUrlChatId(): string | null {
+  if (typeof window === "undefined") return null;
+  const id = new URLSearchParams(window.location.search).get("chat")?.trim();
+  return id || null;
+}
+
+function setUrlChatId(id: string | null, replace = false) {
+  if (typeof window === "undefined") return;
+  const target = id ? `/?chat=${encodeURIComponent(id)}` : "/";
+  const current = window.location.pathname + window.location.search;
+  if (current === target) return;
+  if (replace) window.history.replaceState(null, "", target);
+  else window.history.pushState(null, "", target);
 }
 
 export default function Page() {
@@ -171,6 +209,13 @@ export default function Page() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
   const accessTokenRef = useRef<string | null>(null);
+  const syncedUserRef = useRef<string | null>(null);
+  const activeUpdatedAtRef = useRef<number>(Date.now());
+  const conversationsRef = useRef<StoredConversation[]>([]);
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
 
   const lastSnap = [...turns].reverse().find((t) => t.snapshot)?.snapshot;
   const falConversationId = lastSnap?.conversationId;
@@ -235,20 +280,27 @@ export default function Page() {
       );
       setConversations(remote);
       saveConversations(remote);
-      if (remote.length > 0) {
-        const latest = remote[0];
-        setActiveConvId(latest.id);
-        setTurns(latest.turns);
-        const unfinished = [...latest.turns]
-          .reverse()
-          .find((t) => isUnfinishedSnapshot(t.snapshot));
-        if (unfinished?.snapshot?.id) {
-          void resumeTurn(unfinished.id, unfinished.snapshot.id, token);
+      const urlChatId = getUrlChatId();
+      if (urlChatId) {
+        const match = remote.find((c) => c.id === urlChatId);
+        if (match) {
+          activeUpdatedAtRef.current = match.updatedAt;
+          setActiveConvId(match.id);
+          setTurns(match.turns);
+          const unfinished = [...match.turns]
+            .reverse()
+            .find((t) => isUnfinishedSnapshot(t.snapshot));
+          if (unfinished?.snapshot?.id) {
+            void resumeTurn(unfinished.id, unfinished.snapshot.id, token);
+          }
+          return;
         }
-      } else {
-        setActiveConvId(crypto.randomUUID());
-        setTurns([]);
+        // Unknown ?chat= id opens a new chat and cleans the URL.
+        setUrlChatId(null, true);
       }
+      activeUpdatedAtRef.current = Date.now();
+      setActiveConvId(crypto.randomUUID());
+      setTurns([]);
     } catch {
       // Keep local cache if remote sync fails.
     }
@@ -345,6 +397,7 @@ export default function Page() {
       setAuthReady(true);
       setHydrated(true);
       if (current?.access_token) {
+        syncedUserRef.current = current.user.id;
         void loadModels(savedPasscode, current.access_token);
         void loadSkills(savedPasscode, undefined, current.access_token);
         void syncRemoteConversations(current.access_token, savedPasscode);
@@ -352,28 +405,60 @@ export default function Page() {
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      const prevToken = accessTokenRef.current;
       accessTokenRef.current = nextSession?.access_token ?? null;
       setSession(nextSession);
       if (nextSession?.access_token) {
-        if (event === "INITIAL_SESSION" && prevToken === nextSession.access_token) {
+        if (
+          event === "INITIAL_SESSION" ||
+          event === "TOKEN_REFRESHED" ||
+          syncedUserRef.current === nextSession.user.id
+        ) {
           return;
         }
-        if (event === "TOKEN_REFRESHED") {
-          return;
-        }
+        syncedUserRef.current = nextSession.user.id;
         void loadModels(savedPasscode, nextSession.access_token);
         void loadSkills(savedPasscode, undefined, nextSession.access_token);
         void syncRemoteConversations(nextSession.access_token, savedPasscode);
       } else {
+        syncedUserRef.current = null;
         setConversations([]);
         setTurns([]);
         setActiveConvId(crypto.randomUUID());
+        setUrlChatId(null, true);
       }
     });
 
+    const onPopState = () => {
+      const chatId = getUrlChatId();
+      if (!chatId) {
+        activeUpdatedAtRef.current = Date.now();
+        setActiveConvId(crypto.randomUUID());
+        setTurns([]);
+        return;
+      }
+      const match = conversationsRef.current.find((c) => c.id === chatId);
+      if (match) {
+        activeUpdatedAtRef.current = match.updatedAt;
+        setActiveConvId(match.id);
+        setTurns(match.turns);
+        const unfinished = [...match.turns]
+          .reverse()
+          .find((t) => isUnfinishedSnapshot(t.snapshot));
+        if (unfinished?.snapshot?.id) {
+          void resumeTurn(unfinished.id, unfinished.snapshot.id);
+        }
+      } else {
+        activeUpdatedAtRef.current = Date.now();
+        setActiveConvId(crypto.randomUUID());
+        setTurns([]);
+        setUrlChatId(null, true);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+
     return () => {
       cancelled = true;
+      window.removeEventListener("popstate", onPopState);
       sub.subscription.unsubscribe();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -383,12 +468,13 @@ export default function Page() {
   useEffect(() => {
     if (!hydrated || turns.length === 0) return;
     const title = deriveTitle(turns);
+    const updatedAt = activeUpdatedAtRef.current;
     setConversations((prev) => {
       const existing = prev.find((c) => c.id === activeConvId);
       const updated: StoredConversation = {
         id: activeConvId,
         title,
-        updatedAt: Date.now(),
+        updatedAt,
         turns,
       };
       const next = existing
@@ -404,7 +490,7 @@ export default function Page() {
         void fetch("/api/conversations", {
           method: "POST",
           headers: authHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ id: activeConvId, title, turns }),
+          body: JSON.stringify({ id: activeConvId, title, turns, updatedAt }),
         });
       }, 300);
       return () => clearTimeout(timer);
@@ -414,7 +500,7 @@ export default function Page() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [turns]);
+  }, [turns.length]);
 
   async function runTurn(
     turnId: string,
@@ -606,6 +692,10 @@ export default function Page() {
       return;
     }
     setSpendError(null);
+    activeUpdatedAtRef.current = Date.now();
+    if (turns.length === 0) {
+      setUrlChatId(activeConvId);
+    }
     const turnId = crypto.randomUUID();
     const turnAttachments = attachments.length > 0 ? [...attachments] : undefined;
     const turnModels: ModelSelection | undefined =
@@ -637,6 +727,7 @@ export default function Page() {
     answer: AgentAnswer
   ) {
     if (busy) return;
+    activeUpdatedAtRef.current = Date.now();
     const submission: PendingSubmission = {
       responseId,
       inputRequestId,
@@ -740,8 +831,10 @@ export default function Page() {
 
   function handleNewChat() {
     if (busy) return;
+    activeUpdatedAtRef.current = Date.now();
     setActiveConvId(crypto.randomUUID());
     setTurns([]);
+    setUrlChatId(null);
     setInput("");
     setAttachments([]);
     setQueuedSkills([]);
@@ -755,8 +848,10 @@ export default function Page() {
 
   function handleSelectConversation(conv: StoredConversation) {
     if (busy) return;
+    activeUpdatedAtRef.current = conv.updatedAt;
     setActiveConvId(conv.id);
     setTurns(conv.turns);
+    setUrlChatId(conv.id);
     setInput("");
     setAttachments([]);
     setQueuedSkills([]);
@@ -786,13 +881,10 @@ export default function Page() {
       });
     }
     if (id === activeConvId) {
-      if (next.length > 0) {
-        setActiveConvId(next[0].id);
-        setTurns(next[0].turns);
-      } else {
-        setActiveConvId(crypto.randomUUID());
-        setTurns([]);
-      }
+      activeUpdatedAtRef.current = Date.now();
+      setActiveConvId(crypto.randomUUID());
+      setTurns([]);
+      setUrlChatId(null, true);
     }
   }
 
@@ -868,7 +960,10 @@ export default function Page() {
     return (
       <div className="auth-shell">
         <div className="auth-card">
-          <h1>Creative Agent Studio</h1>
+          <div className="brand-lockup">
+            <RetakeLogo />
+            <h1>Retake</h1>
+          </div>
           <p className="auth-sub">
             Supabase auth is required in V2. Add{" "}
             <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
@@ -887,7 +982,10 @@ export default function Page() {
       <div className="auth-shell">
         <div className="auth-layout">
           <div className="auth-showcase">
-            <h1 className="auth-brand">Creative Agent Studio</h1>
+            <div className="brand-lockup">
+              <RetakeLogo />
+              <h1 className="auth-brand">Retake</h1>
+            </div>
             <p className="auth-tagline">
               Describe an image, or upload a photo and say what to change.
             </p>
@@ -902,7 +1000,7 @@ export default function Page() {
               </div>
             </div>
             <div className="auth-example-prompt">
-              Real example edit from Creative Agent Studio
+              Real example edit from Retake
             </div>
           </div>
 
@@ -969,11 +1067,7 @@ export default function Page() {
                     if (e.key === "Enter" || e.key === " ") handleSelectConversation(conv);
                   }}
                 >
-                  {thumb ? (
-                    <img src={thumb} alt="" className="history-thumb" />
-                  ) : (
-                    <span className="history-thumb-placeholder" aria-hidden="true" />
-                  )}
+                  {thumb && <img src={thumb} alt="" className="history-thumb" />}
                   <span className="history-item-title">{conv.title}</span>
                   <button
                     type="button"
@@ -1000,16 +1094,13 @@ export default function Page() {
             >
               History
             </button>
-            <div>
-              <h1 className="studio-title">Creative Agent Studio</h1>
-              <div className="studio-subtitle">AI creative workspace</div>
+            <div className="brand-lockup">
+              <RetakeLogo />
+              <h1 className="studio-title">Retake</h1>
             </div>
           </div>
           <div className="header-right">
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
-            <button type="button" className="btn-ghost" onClick={handleNewChat} disabled={busy || turns.length === 0}>
-              New chat
-            </button>
             <button
               type="button"
               className="btn-ghost"
@@ -1317,7 +1408,9 @@ export default function Page() {
               placeholder={
                 waitingForInput
                   ? "Answer the pending prompt above first…"
-                  : "A product photo of a matte blue ceramic mug on warm oak…"
+                  : attachments.length > 0
+                    ? "What should change?"
+                    : "Describe an image…"
               }
               rows={2}
               disabled={busy || waitingForInput}

@@ -38,7 +38,7 @@ export async function POST(req: Request) {
   const authRes = await requireAuth(req);
   if (!authRes.ok) return authRes.response;
 
-  const { id, title, turns } = await req.json();
+  const { id, title, turns, updatedAt } = await req.json();
   if (
     typeof id !== "string" ||
     !id.trim() ||
@@ -48,13 +48,18 @@ export async function POST(req: Request) {
     return Response.json({ error: "Invalid conversation payload." }, { status: 400 });
   }
 
+  const updatedIso =
+    typeof updatedAt === "number" && Number.isFinite(updatedAt) && updatedAt > 0
+      ? new Date(updatedAt).toISOString()
+      : new Date().toISOString();
+
   const { error } = await authRes.auth.supabase.from("conversations").upsert(
     {
       id,
       user_id: authRes.auth.user.id,
       title: title.slice(0, 120) || "New chat",
       turns,
-      updated_at: new Date().toISOString(),
+      updated_at: updatedIso,
     },
     { onConflict: "id" }
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentAnswer } from "@fal-ai/client";
 import type { Snapshot } from "@/lib/snapshot";
 import { PendingInputCard } from "@/components/PendingInputCard";
@@ -62,9 +62,47 @@ function isActive(snap?: Snapshot): boolean {
   return snap.phase === "queued" || snap.phase === "running" || snap.phase === "cancelling";
 }
 
+const MODEL_LABELS: Record<string, string> = {
+  "fal-ai/flux/schnell": "FLUX.1 [schnell]",
+  "fal-ai/flux/dev": "FLUX.1 [dev]",
+  "google/nano-banana-2.1": "Nano Banana 2.1",
+  "google/nano-banana-2.1/edit": "Nano Banana 2.1 Edit",
+  "openai/gpt-image-2": "GPT Image 2",
+  "openai/gpt-image-2/edit": "GPT Image 2 Edit",
+};
+
 function formatOperationName(name: string, kind: string): string {
-  const cleaned = name.replace(/^fal-ai\//, "").replace(/\//g, " · ");
-  return cleaned || kind || "Generation";
+  const key = name.trim();
+  if (MODEL_LABELS[key]) return MODEL_LABELS[key];
+  const cleaned = key.replace(/^fal-ai\//, "").replace(/^google\//, "").replace(/^openai\//, "").replace(/\//g, " ");
+  if (!cleaned) return kind || "Generation";
+  return cleaned.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function getDownloadFilename(url: string, label: string, mime?: string): string {
+  const cleanLabel = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "retake-image";
+  const extFromMime = mime?.split("/")[1]?.split(";")[0]?.replace("jpeg", "jpg");
+  const extFromUrl = url.split("?")[0].match(/\.([a-z0-9]{2,5})$/i)?.[1];
+  const ext = extFromMime || extFromUrl || "png";
+  return `${cleanLabel}.${ext}`;
+}
+
+async function downloadImageFile(url: string, filename: string) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Download failed");
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  } catch {
+    window.open(url, "_blank", "noreferrer");
+  }
 }
 
 function BeforeAfterSlider({
@@ -79,6 +117,38 @@ function BeforeAfterSlider({
   onPreviewImage: (url: string) => void;
 }) {
   const [pos, setPos] = useState(50);
+  const [beforeRatio, setBeforeRatio] = useState<number | null>(null);
+  const [afterRatio, setAfterRatio] = useState<number | null>(null);
+
+  const sameAspect =
+    beforeRatio === null ||
+    afterRatio === null ||
+    Math.abs(beforeRatio - afterRatio) <= 0.05;
+
+  if (!sameAspect) {
+    return (
+      <div className="ba-side-by-side">
+        <div className="ba-side-item">
+          <span className="ba-label ba-label-before">Before</span>
+          <img
+            src={beforeUrl}
+            alt="Original"
+            className="ba-side-img"
+            onClick={() => onPreviewImage(beforeUrl)}
+          />
+        </div>
+        <div className="ba-side-item">
+          <span className="ba-label ba-label-before">After</span>
+          <img
+            src={afterUrl}
+            alt={alt}
+            className="ba-side-img"
+            onClick={() => onPreviewImage(afterUrl)}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="ba-container">
@@ -86,12 +156,20 @@ function BeforeAfterSlider({
         className="ba-img-after"
         src={afterUrl}
         alt={alt}
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if (img.naturalHeight > 0) setAfterRatio(img.naturalWidth / img.naturalHeight);
+        }}
         onClick={() => onPreviewImage(afterUrl)}
       />
       <img
         className="ba-img-before"
         src={beforeUrl}
         alt="Original"
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if (img.naturalHeight > 0) setBeforeRatio(img.naturalWidth / img.naturalHeight);
+        }}
         style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
       />
       <div className="ba-divider" style={{ left: `${pos}%` }}>
@@ -110,6 +188,24 @@ function BeforeAfterSlider({
         className="ba-range"
         aria-label="Before and after comparison slider"
       />
+    </div>
+  );
+}
+
+function GeneratingPlaceholder({ active }: { active: boolean }) {
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    if (!active) return;
+    setElapsed(0);
+    const id = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+
+  return (
+    <div className="generating-placeholder" aria-live="polite">
+      <span className="dot dot-pulse" />
+      <span>Generating… {elapsed}s</span>
     </div>
   );
 }
@@ -183,6 +279,28 @@ export function ThreadTurn({
 
   const metaParts = [modelNames, stateText, runningActivity?.label].filter(Boolean);
 
+  const resultRef = useRef<HTMLDivElement>(null);
+  const prevImageCountRef = useRef<number>(imageFiles.length);
+  const mountedWithImagesRef = useRef<boolean>(
+    snap?.phase === "finished" && imageFiles.length > 0
+  );
+
+  useEffect(() => {
+    if (mountedWithImagesRef.current) {
+      mountedWithImagesRef.current = false;
+      prevImageCountRef.current = imageFiles.length;
+      return;
+    }
+    if (
+      snap?.phase === "finished" &&
+      imageFiles.length > 0 &&
+      prevImageCountRef.current === 0
+    ) {
+      resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    prevImageCountRef.current = imageFiles.length;
+  }, [snap?.phase, imageFiles.length]);
+
   return (
     <article className="turn">
       {turn.attachments && turn.attachments.length > 0 && (
@@ -227,8 +345,10 @@ export function ThreadTurn({
         </div>
       )}
 
+      {active && imageFiles.length === 0 && <GeneratingPlaceholder active={active} />}
+
       {imageFiles.length > 0 && (
-        <div className="media-stack">
+        <div ref={resultRef} className="media-stack">
           {imageFiles.map(({ artifact, file, idx }) => {
             const key = `${artifact.id}-${idx}-${file.url}`;
             const label = `Image ${idx + 1}`;
@@ -263,15 +383,18 @@ export function ThreadTurn({
                   >
                     Edit this
                   </button>
-                  <a
+                  <button
+                    type="button"
                     className="btn-media-action"
-                    href={file.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    download
+                    onClick={() =>
+                      void downloadImageFile(
+                        file.url,
+                        getDownloadFilename(file.url, label, file.mime_type)
+                      )
+                    }
                   >
                     Download
-                  </a>
+                  </button>
                 </div>
               </div>
             );

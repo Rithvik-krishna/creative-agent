@@ -15,7 +15,7 @@ const instrument = Instrument_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Creative Agent Studio",
+  title: "Retake",
   description: "Image generation and photo editing studio",
 };
 
