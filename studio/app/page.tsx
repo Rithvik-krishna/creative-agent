@@ -384,6 +384,7 @@ export default function Page() {
   const [skillError, setSkillError] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [restoringChat, setRestoringChat] = useState(false);
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -463,6 +464,9 @@ export default function Page() {
   }
 
   async function syncRemoteConversations(token: string, codeOverride?: string) {
+    if (getUrlChatId()) {
+      setRestoringChat(true);
+    }
     try {
       const res = await fetch("/api/conversations", {
         headers: authHeaders(undefined, codeOverride, token),
@@ -498,6 +502,8 @@ export default function Page() {
       setTurns([]);
     } catch {
       // Keep local cache if remote sync fails.
+    } finally {
+      setRestoringChat(false);
     }
   }
 
@@ -622,6 +628,19 @@ export default function Page() {
       if (current?.access_token) {
         syncedUserRef.current = current.user.id;
         setSavedPrompts(loadSavedPrompts(current.user.id));
+        const urlChatId = getUrlChatId();
+        if (urlChatId) {
+          const cached = loadConversations();
+          const cachedMatch = cached.find((c) => c.id === urlChatId);
+          if (cachedMatch) {
+            setConversations(cached);
+            activeUpdatedAtRef.current = cachedMatch.updatedAt;
+            setActiveConvId(cachedMatch.id);
+            setTurns(cachedMatch.turns);
+          } else {
+            setRestoringChat(true);
+          }
+        }
         void loadModels(savedPasscode, current.access_token);
         void loadSkills(savedPasscode, undefined, current.access_token);
         void syncRemoteConversations(current.access_token, savedPasscode);
@@ -1485,6 +1504,11 @@ export default function Page() {
         <main className="thread-scroll">
           <div className="thread-inner">
             {turns.length === 0 ? (
+              restoringChat ? (
+                <div className="empty-state">
+                  <p className="auth-sub">Loading chat…</p>
+                </div>
+              ) : (
               <div className="empty-state">
                 <h2 className="empty-heading">What are we making?</h2>
                 <div className="empty-examples-grid">
@@ -1566,6 +1590,7 @@ export default function Page() {
                   </div>
                 )}
               </div>
+              )
             ) : (
               (() => {
                 const latestResultTurnId = [...turns]

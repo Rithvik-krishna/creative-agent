@@ -373,18 +373,30 @@ interface EditChip {
   prompt: string;
 }
 
-function getEditChips(prompt: string): EditChip[] {
+function hasTextInImagePrompt(prompt: string): boolean {
+  return (
+    /\b(title|text|lettering|typography|headline|reading)\b/i.test(prompt) ||
+    /["'“”‘’][^"'“”‘’]{2,}["'“”‘’]/.test(prompt)
+  );
+}
+
+function getEditChips(prompt: string, firstPrompt?: string): EditChip[] {
   const ctx = prompt.toLowerCase();
   const chips: EditChip[] = [];
 
   if (
     /\b(posters?|flyers?|covers?|banners?|logos?|social\s+posts?|instagram\s+posts?)\b/.test(ctx)
   ) {
-    chips.push(
-      { label: "Change palette", prompt: "Restyle the colour palette to " },
-      { label: "Bolder type", prompt: "Make the typography bolder with stronger contrast." },
-      { label: "More breathing room", prompt: "Give the layout cleaner spacing and more breathing room." }
-    );
+    chips.push({ label: "Change palette", prompt: "Restyle the colour palette to " });
+    if (hasTextInImagePrompt(firstPrompt || prompt)) {
+      chips.push({ label: "Bolder type", prompt: "Make the typography bolder with stronger contrast." });
+    } else {
+      chips.push({ label: "Warmer light", prompt: "Add warmer golden-hour lighting to this image." });
+    }
+    chips.push({
+      label: "More breathing room",
+      prompt: "Give the layout cleaner spacing and more breathing room.",
+    });
   } else if (/\b(smoothie|coffee|food|drink|dish|cake|meal|pasta|latte|tea|cocktail|burger|pizza)\b/.test(ctx)) {
     chips.push(
       { label: "Moody cafe light", prompt: "Shift to warm, moody cafe lighting with rich shadows." },
@@ -655,7 +667,7 @@ export function ThreadTurn({
                 {snap?.phase === "finished" && (
                   <div className="media-try-row">
                     <span className="media-try-label">Try:</span>
-                    {getEditChips(sourceImageUrl ? firstPrompt || turn.prompt : turn.prompt).map(
+                    {getEditChips(sourceImageUrl ? firstPrompt || turn.prompt : turn.prompt, firstPrompt).map(
                       (chip) => (
                         <button
                           key={chip.label}
