@@ -32,3 +32,4 @@
 - **In-memory rate limiting**: Simple per-IP buckets in `lib/guard.ts` require no Redis in V1, but reset across serverless cold starts.
 
 ## What I learned
+The agent picks its own models and writes its own replies, so prompt instructions alone weren't enough—I had to enforce model and policy checks on the server. Live testing also surfaced issues that mock mode hid: video requests slipping past keyword filters, the elapsed timer resetting on refresh, and a Before/After slider that cropped and misled whenever an edit changed the image's aspect ratio.

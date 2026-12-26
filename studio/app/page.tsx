@@ -1581,6 +1581,7 @@ export default function Page() {
                   <ThreadTurn
                     key={turn.id}
                     turn={turn}
+                    firstPrompt={turns[0]?.prompt}
                     isLatestResult={turn.id === latestResultTurnId}
                     busy={busy}
                     cancelling={cancelling}

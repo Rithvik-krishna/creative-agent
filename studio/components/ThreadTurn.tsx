@@ -373,11 +373,13 @@ interface EditChip {
   prompt: string;
 }
 
-function getEditChips(prompt: string, agentText?: string): EditChip[] {
-  const ctx = `${prompt} ${agentText ?? ""}`.toLowerCase();
+function getEditChips(prompt: string): EditChip[] {
+  const ctx = prompt.toLowerCase();
   const chips: EditChip[] = [];
 
-  if (/\b(poster|flyer|social|instagram|typography|logo|branding|label|cover|banner)\b/.test(ctx)) {
+  if (
+    /\b(posters?|flyers?|covers?|banners?|logos?|social\s+posts?|instagram\s+posts?)\b/.test(ctx)
+  ) {
     chips.push(
       { label: "Change palette", prompt: "Restyle the colour palette to " },
       { label: "Bolder type", prompt: "Make the typography bolder with stronger contrast." },
@@ -440,6 +442,7 @@ function getEditChips(prompt: string, agentText?: string): EditChip[] {
 
 export function ThreadTurn({
   turn,
+  firstPrompt,
   isLatestResult,
   busy,
   cancelling,
@@ -454,6 +457,7 @@ export function ThreadTurn({
   onSavePrompt,
 }: {
   turn: Turn;
+  firstPrompt?: string;
   isLatestResult?: boolean;
   busy: boolean;
   cancelling?: boolean;
@@ -651,16 +655,18 @@ export function ThreadTurn({
                 {snap?.phase === "finished" && (
                   <div className="media-try-row">
                     <span className="media-try-label">Try:</span>
-                    {getEditChips(turn.prompt, snap.text).map((chip) => (
-                      <button
-                        key={chip.label}
-                        type="button"
-                        className="btn-try-link"
-                        onClick={() => onEditImage(file.url, label, chip.prompt)}
-                      >
-                        {chip.label}
-                      </button>
-                    ))}
+                    {getEditChips(sourceImageUrl ? firstPrompt || turn.prompt : turn.prompt).map(
+                      (chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          className="btn-try-link"
+                          onClick={() => onEditImage(file.url, label, chip.prompt)}
+                        >
+                          {chip.label}
+                        </button>
+                      )
+                    )}
                   </div>
                 )}
               </div>
