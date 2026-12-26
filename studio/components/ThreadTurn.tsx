@@ -138,7 +138,7 @@ function BeforeAfterSlider({
           />
         </div>
         <div className="ba-side-item">
-          <span className="ba-label ba-label-before">After</span>
+          <span className="ba-label ba-label-after">After</span>
           <img
             src={afterUrl}
             alt={alt}
@@ -192,7 +192,13 @@ function BeforeAfterSlider({
   );
 }
 
-function GeneratingPlaceholder({ active }: { active: boolean }) {
+function GeneratingPanel({
+  active,
+  isEdit,
+}: {
+  active: boolean;
+  isEdit: boolean;
+}) {
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
@@ -203,9 +209,45 @@ function GeneratingPlaceholder({ active }: { active: boolean }) {
   }, [active]);
 
   return (
-    <div className="generating-placeholder" aria-live="polite">
-      <span className="dot dot-pulse" />
-      <span>Generating… {elapsed}s</span>
+    <div className="generating-panel" aria-live="polite">
+      <svg
+        className="generating-logo"
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 32 32"
+        aria-hidden="true"
+      >
+        <rect
+          x="4"
+          y="4"
+          width="18"
+          height="18"
+          rx="3"
+          fill="none"
+          stroke="#1F4BFF"
+          strokeWidth="3"
+        />
+        <rect
+          className="generating-logo-fill"
+          x="11"
+          y="11"
+          width="18"
+          height="18"
+          rx="3"
+          fill="#1F4BFF"
+        />
+      </svg>
+      <div className="generating-title">
+        {isEdit ? "Retaking your image" : "Making your image"}
+      </div>
+      <div className="generating-elapsed">{elapsed}s</div>
+      {elapsed >= 45 && (
+        <div className="generating-slow">
+          Still working. Larger images can take longer.
+        </div>
+      )}
+      <div className="generating-sweep-track" aria-hidden="true">
+        <div className="generating-sweep-bar" />
+      </div>
     </div>
   );
 }
@@ -232,6 +274,12 @@ function CollapsibleText({ text }: { text: string }) {
   );
 }
 
+const EDIT_CHIPS = [
+  { label: "Change background", prompt: "Change the background to " },
+  { label: "Warmer light", prompt: "Add warmer golden-hour lighting to this image." },
+  { label: "Make it 4:3", prompt: "Reframe this image in a 4:3 aspect ratio." },
+];
+
 export function ThreadTurn({
   turn,
   busy,
@@ -249,7 +297,7 @@ export function ThreadTurn({
   onCancel: (responseId: string) => void;
   onAnswer: (turnId: string, responseId: string, inputRequestId: string, answer: AgentAnswer) => void;
   onPreviewImage: (url: string) => void;
-  onEditImage: (url: string, label: string) => void;
+  onEditImage: (url: string, label: string, presetPrompt?: string) => void;
 }) {
   const snap = turn.snapshot;
   const active = isActive(snap) && !turn.error;
@@ -321,31 +369,21 @@ export function ThreadTurn({
 
       {snap?.text && <CollapsibleText text={snap.text} />}
 
-      {active && snap && snap.operations.some((op) => op.status === "in_progress" && op.progress?.total) && (
-        <div className="ops-list">
-          {snap.operations
-            .filter((op) => op.status === "in_progress" && op.progress?.total)
-            .map((op) => {
-              const pct = Math.min(
-                100,
-                Math.round(((op.progress?.completed ?? 0) / (op.progress?.total ?? 1)) * 100)
-              );
-              return (
-                <div key={op.id} className="op-inline">
-                  <div className="op-inline-row">
-                    <span>{formatOperationName(op.name, op.kind)}</span>
-                    <span>{op.progress?.message || `${pct}%`}</span>
-                  </div>
-                  <div className="progress-track">
-                    <div className="progress-fill" style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })}
+      {active && imageFiles.length === 0 && (
+        <div className="generating-wrap">
+          <GeneratingPanel active={active} isEdit={Boolean(sourceImageUrl)} />
+          {snap?.id && (
+            <button
+              type="button"
+              className="btn-cancel-text"
+              onClick={() => onCancel(snap.id)}
+              disabled={cancelling}
+            >
+              {cancelling ? "Cancelling…" : "Cancel"}
+            </button>
+          )}
         </div>
       )}
-
-      {active && imageFiles.length === 0 && <GeneratingPlaceholder active={active} />}
 
       {imageFiles.length > 0 && (
         <div ref={resultRef} className="media-stack">
@@ -396,26 +434,29 @@ export function ThreadTurn({
                     Download
                   </button>
                 </div>
+                {snap?.phase === "finished" && (
+                  <div className="edit-chips-row">
+                    {EDIT_CHIPS.map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        className="edit-chip"
+                        onClick={() => onEditImage(file.url, label, chip.prompt)}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
       )}
 
-      {imageFiles.length === 0 && (metaParts.length > 0 || active) && (
+      {imageFiles.length === 0 && !active && metaParts.length > 0 && (
         <div className="turn-meta-line">
-          {active && <span className="dot dot-pulse" />}
-          <span>{metaParts.join(" · ") || "Starting…"}</span>
-          {active && snap?.id && (
-            <button
-              type="button"
-              className="btn-cancel-inline"
-              onClick={() => onCancel(snap.id)}
-              disabled={cancelling}
-            >
-              {cancelling ? "Cancelling…" : "Cancel"}
-            </button>
-          )}
+          <span>{metaParts.join(" · ")}</span>
         </div>
       )}
 
