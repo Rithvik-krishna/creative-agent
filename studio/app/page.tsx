@@ -1400,10 +1400,6 @@ export default function Page() {
                 <span>Pick up any chat where you left it</span>
               </li>
             </ul>
-
-            <p className="auth-submission-note">
-              Use the login shared with your submission.
-            </p>
           </form>
         </div>
       </div>
