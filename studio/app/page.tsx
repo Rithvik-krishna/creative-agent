@@ -925,7 +925,7 @@ export default function Page() {
     await supabase.auth.signOut();
   }
 
-  function handleEditImage(url: string, label: string) {
+  function handleEditImage(url: string, label: string, presetPrompt?: string) {
     if (busy || waitingForInput) return;
     setAttachments((prev) => {
       if (prev.some((a) => a.url === url)) return prev;
@@ -942,6 +942,9 @@ export default function Page() {
         },
       ];
     });
+    if (presetPrompt !== undefined) {
+      setInput(presetPrompt);
+    }
     setUploadError(null);
     setTimeout(() => {
       composerRef.current?.focus();
@@ -980,6 +983,9 @@ export default function Page() {
   if (!session) {
     return (
       <div className="auth-shell">
+        <div className="auth-top-right">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
         <div className="auth-layout">
           <div className="auth-showcase">
             <div className="brand-lockup">
@@ -995,7 +1001,7 @@ export default function Page() {
                 <img src="/examples/before.png" alt="Original example" />
               </div>
               <div className="auth-example-item">
-                <span className="auth-example-badge">After</span>
+                <span className="auth-example-badge ba-label-after">After</span>
                 <img src="/examples/after.png" alt="Edited example" />
               </div>
             </div>
@@ -1005,9 +1011,6 @@ export default function Page() {
           </div>
 
           <form className="auth-card" onSubmit={handleAuthSubmit}>
-            <div className="auth-theme-row">
-              <ThemeToggle theme={theme} onToggle={toggleTheme} />
-            </div>
             <h2>Sign in</h2>
             <p className="auth-sub">Use your studio account to continue.</p>
             {authError && (
@@ -1047,7 +1050,7 @@ export default function Page() {
       <aside className={`history-sidebar${sidebarOpen ? " open" : ""}`}>
         <div className="sidebar-top">
           <button type="button" className="btn-new-chat" onClick={handleNewChat} disabled={busy}>
-            + New chat
+            <span className="new-chat-plus">+</span> New chat
           </button>
         </div>
         <div className="history-list">
