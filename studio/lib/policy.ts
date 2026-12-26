@@ -14,6 +14,17 @@ export const ALLOWED_MODELS = new Set([
 export const MODEL_POLICY_INSTRUCTION =
   "[System instruction: Use ONLY these image models: fal-ai/flux/schnell, fal-ai/flux/dev, google/nano-banana-2.1, openai/gpt-image-2 for text-to-image, and google/nano-banana-2.1/edit, openai/gpt-image-2/edit for editing. Never generate video or call any video model.]";
 
+export const VIDEO_NOT_SUPPORTED_MESSAGE =
+  "This version makes images only — video generation isn't enabled here. Try describing an image or uploading a photo to edit.";
+
+export function isVideoRequest(message: string): boolean {
+  return (
+    /\b(make|create|generate|render|produce|animate|turn\s+into|export)\b[\s\w,]*\b(video|videos|clip|clips|movie|reel|animation|mp4|webm)\b/i.test(
+      message
+    ) || /\b(text-to-video|image-to-video)\b/i.test(message)
+  );
+}
+
 export function isAllowedModel(modelName: string): boolean {
   return ALLOWED_MODELS.has(modelName.trim());
 }
@@ -38,6 +49,9 @@ export async function inspectSnapshotOperations(
         `[agent-op] disallowed model="${modelName}" on response=${snap.id}; cancelling.`
       );
       await cancelResponse(snap.id);
+      if (op.kind === "video" || /video|veo|kling|wan|runway|sora/i.test(modelName)) {
+        return VIDEO_NOT_SUPPORTED_MESSAGE;
+      }
       return `Model "${modelName}" is not allowed on this key (images only). The response was cancelled.`;
     }
   }

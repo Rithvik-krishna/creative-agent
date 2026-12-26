@@ -1,8 +1,49 @@
+import type { AgentModel } from "@fal-ai/client";
 import { fal } from "@/lib/fal";
-import { formatAgentError } from "@/lib/errors";
 import { checkPasscode } from "@/lib/guard";
-import { isMockMode, MOCK_IMAGE_MODELS, MOCK_VIDEO_MODELS } from "@/lib/mock";
+import { isMockMode } from "@/lib/mock";
 import { requireAuth } from "@/lib/supabase";
+
+const ALLOWED_TEXT_TO_IMAGE_MODELS: AgentModel[] = [
+  {
+    id: "fal-ai/flux/schnell",
+    modelId: "fal-ai/flux/schnell",
+    title: "FLUX.1 [schnell]",
+    category: "text-to-image",
+    shortDescription: "Fast 4-step image generation",
+    thumbnailUrl: null,
+    isFavorited: true,
+  },
+  {
+    id: "fal-ai/flux/dev",
+    modelId: "fal-ai/flux/dev",
+    title: "FLUX.1 [dev]",
+    category: "text-to-image",
+    shortDescription: "High-quality image generation",
+    thumbnailUrl: null,
+    isFavorited: false,
+  },
+  {
+    id: "google/nano-banana-2.1",
+    modelId: "google/nano-banana-2.1",
+    title: "Nano Banana 2.1",
+    category: "text-to-image",
+    shortDescription: "Google image generation",
+    thumbnailUrl: null,
+    isFavorited: false,
+  },
+  {
+    id: "openai/gpt-image-2",
+    modelId: "openai/gpt-image-2",
+    title: "GPT Image 2",
+    category: "text-to-image",
+    shortDescription: "OpenAI image generation",
+    thumbnailUrl: null,
+    isFavorited: false,
+  },
+];
+
+const ALLOWED_IDS = new Set(ALLOWED_TEXT_TO_IMAGE_MODELS.map((m) => m.modelId));
 
 export async function GET(req: Request) {
   const blocked = checkPasscode(req);
@@ -13,8 +54,8 @@ export async function GET(req: Request) {
 
   if (isMockMode()) {
     return Response.json({
-      image: MOCK_IMAGE_MODELS,
-      video: MOCK_VIDEO_MODELS,
+      image: ALLOWED_TEXT_TO_IMAGE_MODELS,
+      video: [],
       isMock: true,
     });
   }
@@ -27,18 +68,27 @@ export async function GET(req: Request) {
   }
 
   try {
-    const [imageRes, videoRes] = await Promise.all([
-      fal.agent.models.list({ categories: ["text-to-image"], limit: 50 }),
-      fal.agent.models.list({ categories: ["text-to-video", "image-to-video"], limit: 50 }),
-    ]);
+    const imageRes = await fal.agent.models.list({
+      categories: ["text-to-image"],
+      limit: 50,
+    });
+    const byId = new Map(
+      imageRes.items
+        .filter((m) => ALLOWED_IDS.has(m.modelId))
+        .map((m) => [m.modelId, m])
+    );
+    const merged = ALLOWED_TEXT_TO_IMAGE_MODELS.map((fallback) => byId.get(fallback.modelId) ?? fallback);
 
     return Response.json({
-      image: imageRes.items,
-      video: videoRes.items,
+      image: merged,
+      video: [],
       isMock: false,
     });
-  } catch (e) {
-    console.error(e);
-    return Response.json({ error: formatAgentError(e) }, { status: 500 });
+  } catch {
+    return Response.json({
+      image: ALLOWED_TEXT_TO_IMAGE_MODELS,
+      video: [],
+      isMock: false,
+    });
   }
 }

@@ -11,7 +11,10 @@ import { checkRequestGuard } from "@/lib/guard";
 import { registerResponseOwnership, requireAuth, verifyConversationOwnership } from "@/lib/supabase";
 import {
   inspectSnapshotOperations,
+  isVideoRequest,
+  MODEL_POLICY_INSTRUCTION,
   PINNED_TEXT_TO_IMAGE_MODEL,
+  VIDEO_NOT_SUPPORTED_MESSAGE,
 } from "@/lib/policy";
 
 type AttachmentPayload = {
@@ -45,11 +48,6 @@ function buildModelOverrides(
 
   if (typeof m.image === "string" && m.image.trim()) {
     groups["text-to-image"] = { model: m.image.trim() };
-  }
-  if (typeof m.video === "string" && m.video.trim()) {
-    const videoModel = m.video.trim();
-    groups["text-to-video"] = { model: videoModel };
-    groups["image-to-video"] = { model: videoModel };
   }
 
   return Object.keys(groups).length > 0 ? { groups } : undefined;
@@ -115,6 +113,8 @@ export async function POST(req: Request) {
   }
 
   const generationOverrides = buildModelOverrides(models);
+  // Keep the policy instruction server-side so it never appears in the user's visible chat bubble.
+  const promptWithPolicy = `${MODEL_POLICY_INSTRUCTION}\n\n${message}`;
 
   const input: AgentRequest["input"] =
     validAttachments.length > 0
@@ -122,7 +122,7 @@ export async function POST(req: Request) {
           {
             role: "user",
             content: [
-              { type: "input_text", text: message },
+              { type: "input_text", text: promptWithPolicy },
               ...validAttachments.map((a): AgentInputContent =>
                 isVideoAttachment(a)
                   ? {
@@ -135,7 +135,7 @@ export async function POST(req: Request) {
             ],
           },
         ]
-      : message;
+      : promptWithPolicy;
 
   const enc = new TextEncoder();
   let registeredId: string | null = null;
@@ -155,7 +155,24 @@ export async function POST(req: Request) {
         }
       };
       try {
-        if (isMockMode()) {
+        if (isVideoRequest(message)) {
+          send({
+            id: `local_note_${crypto.randomUUID().slice(0, 8)}`,
+            status: "completed",
+            phase: "finished",
+            conversationId: conversationId || "",
+            text: VIDEO_NOT_SUPPORTED_MESSAGE,
+            artifacts: [],
+            finalArtifactIds: [],
+            pending: [],
+            operations: [],
+            activities: [],
+            activatedSkills: [],
+            usage: null,
+            error: null,
+            isMock: isMockMode(),
+          });
+        } else if (isMockMode()) {
           for await (const snap of mockChatStream(message, conversationId, validSkills)) {
             if (snap.id) await ensureOwned(snap.id, snap.conversationId || conversationId || "");
             const policyErr = await inspectSnapshotOperations(snap, seenOpModels, cancelResponse);
@@ -172,10 +189,12 @@ export async function POST(req: Request) {
             fal: {
               on_ambiguity: "ask",
               generation_settings_overrides: {
-                ...(generationOverrides ?? {}),
                 groups: {
-                  ...(generationOverrides?.groups ?? {}),
-                  "text-to-image": { model: PINNED_TEXT_TO_IMAGE_MODEL },
+                  "text-to-image": {
+                    model:
+                      generationOverrides?.groups?.["text-to-image"]?.model ||
+                      PINNED_TEXT_TO_IMAGE_MODEL,
+                  },
                 },
               },
               ...(validSkills.length > 0 ? { skills: validSkills } : {}),

@@ -122,6 +122,21 @@ function get3dFormatLabel(mime: string, url: string, role?: string): string {
   return "3D";
 }
 
+function formatArtifactLabel(
+  role: string | undefined,
+  mediaType: string | undefined,
+  idx: number,
+  isFinal: boolean
+): string {
+  const match = role?.match(/^images\.(\d+)$/i);
+  if (match) return `Image ${Number(match[1]) + 1}`;
+  if (isFinal) return "Final";
+  if ((!role || role === "primary") && mediaType === "image") {
+    return `Image ${idx + 1}`;
+  }
+  return role || mediaType || "output";
+}
+
 function AudioPlayerCard({ url }: { url: string }) {
   const [audioFailed, setAudioFailed] = useState(false);
   return (
@@ -143,6 +158,67 @@ function AudioPlayerCard({ url }: { url: string }) {
   );
 }
 
+function ImageResultCard({
+  url,
+  label,
+  sourceImageUrl,
+  onPreviewImage,
+  onEditImage,
+}: {
+  url: string;
+  label: string;
+  sourceImageUrl?: string;
+  onPreviewImage: (url: string) => void;
+  onEditImage: (url: string, label: string) => void;
+}) {
+  const [showBefore, setShowBefore] = useState(false);
+  const activeUrl = showBefore && sourceImageUrl ? sourceImageUrl : url;
+
+  return (
+    <div className="media-card">
+      <div className="media-img-wrap">
+        <img
+          className="media-thumb"
+          src={activeUrl}
+          alt={label}
+          onClick={() => onPreviewImage(activeUrl)}
+        />
+        {sourceImageUrl && (
+          <button
+            type="button"
+            className="before-after-pill"
+            onClick={() => setShowBefore((v) => !v)}
+            title="Toggle between original and edited image"
+          >
+            {showBefore ? "Before" : "After"} · Switch
+          </button>
+        )}
+      </div>
+      <div className="media-footer">
+        <span>{label}</span>
+        <div className="media-footer-actions">
+          <button
+            type="button"
+            className="btn-edit-img"
+            onClick={() => onEditImage(url, label)}
+          >
+            Edit this
+          </button>
+          <a
+            className="media-link"
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            download
+          >
+            Download
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ThreadTurn({
   turn,
   busy,
@@ -151,6 +227,7 @@ export function ThreadTurn({
   onCancel,
   onAnswer,
   onPreviewImage,
+  onEditImage,
 }: {
   turn: Turn;
   busy: boolean;
@@ -159,6 +236,7 @@ export function ThreadTurn({
   onCancel: (responseId: string) => void;
   onAnswer: (turnId: string, responseId: string, inputRequestId: string, answer: AgentAnswer) => void;
   onPreviewImage: (url: string) => void;
+  onEditImage: (url: string, label: string) => void;
 }) {
   const snap = turn.snapshot;
   const active = isActive(snap) && !turn.error;
@@ -204,11 +282,9 @@ export function ThreadTurn({
             {statusLabel(snap, Boolean(errorMessage))}
           </span>
           {runningActivity && <span>{runningActivity.label}</span>}
-          {snap?.phase === "finished" && (
+          {snap?.phase === "finished" && costVal !== null && (
             <span className="cost-badge">
-              {costVal !== null
-                ? `$${costVal < 0.01 && costVal > 0 ? costVal.toFixed(4) : costVal.toFixed(2)}`
-                : "cost unavailable"}
+              ${costVal < 0.01 && costVal > 0 ? costVal.toFixed(4) : costVal.toFixed(2)}
             </span>
           )}
           {active && snap?.id && (
@@ -265,19 +341,28 @@ export function ThreadTurn({
           <div className="media-grid">
             {snap.artifacts.flatMap((artifact) => {
               const isFinal = snap.finalArtifactIds.includes(artifact.id);
+              const sourceImageUrl = turn.attachments?.find(
+                (a) => a.kind !== "video" && !a.mimeType?.startsWith("video/")
+              )?.url;
               return (artifact.files ?? []).map((file, idx) => {
                 const key = `${artifact.id}-${idx}-${file.url}`;
                 const mime = file.mime_type || "";
+                const label = formatArtifactLabel(file.role, artifact.media_type, idx, isFinal);
+                if (mime.startsWith("image") || artifact.media_type === "image") {
+                  return (
+                    <ImageResultCard
+                      key={key}
+                      url={file.url}
+                      label={label}
+                      sourceImageUrl={sourceImageUrl}
+                      onPreviewImage={onPreviewImage}
+                      onEditImage={onEditImage}
+                    />
+                  );
+                }
                 return (
                   <div key={key} className="media-card">
-                    {mime.startsWith("image") ? (
-                      <img
-                        className="media-thumb"
-                        src={file.url}
-                        alt={file.role || "Generated image"}
-                        onClick={() => onPreviewImage(file.url)}
-                      />
-                    ) : mime.startsWith("video") ? (
+                    {mime.startsWith("video") ? (
                       <video className="media-video" src={file.url} controls playsInline />
                     ) : isAudioFile(mime, file.url, artifact.media_type) ? (
                       <AudioPlayerCard url={file.url} />
@@ -306,7 +391,7 @@ export function ThreadTurn({
                       </div>
                     )}
                     <div className="media-footer">
-                      <span>{isFinal ? "Final" : file.role || artifact.media_type || "output"}</span>
+                      <span>{label}</span>
                       <a
                         className="media-link"
                         href={file.url}

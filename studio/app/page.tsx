@@ -33,9 +33,38 @@ const EXAMPLE_PROMPTS = [
   "A product photo of a matte blue ceramic mug on warm oak",
   "Editorial portrait of a cyclist at golden hour, 35mm film grain",
   "Studio product shot of a vintage espresso machine on warm marble, soft rim light",
-  "Ambient lo-fi synth track with soft rain and warm Rhodes chords",
-  "Generate a 3D GLB model of a retro sci-fi handheld radio",
+  "Minimalist flat-lay of analog camera gear on dark slate, overhead softbox",
 ];
+
+function makeMugExampleSvg(colorTop: string, colorBot: string, handleColor: string, rimColor: string) {
+  return (
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#221e1b"/>
+            <stop offset="100%" stop-color="#4b3523"/>
+          </linearGradient>
+          <linearGradient id="mug" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="${colorTop}"/>
+            <stop offset="100%" stop-color="${colorBot}"/>
+          </linearGradient>
+        </defs>
+        <rect width="320" height="240" fill="url(#bg)"/>
+        <rect x="0" y="168" width="320" height="72" fill="#7c522d"/>
+        <ellipse cx="160" cy="176" rx="58" ry="11" fill="#3e2714" opacity="0.55"/>
+        <path d="M206 96 C234 96 234 146 206 146" fill="none" stroke="${handleColor}" stroke-width="11" stroke-linecap="round"/>
+        <rect x="112" y="78" width="96" height="96" rx="12" fill="url(#mug)"/>
+        <ellipse cx="160" cy="78" rx="48" ry="9" fill="${rimColor}"/>
+        <ellipse cx="160" cy="78" rx="40" ry="6" fill="#2a1d17"/>
+      </svg>`
+    )
+  );
+}
+
+const LOGIN_BEFORE_IMG = makeMugExampleSvg("#3b6ea5", "#1e3a5f", "#29527a", "#4b82bd");
+const LOGIN_AFTER_IMG = makeMugExampleSvg("#6f8f72", "#3e5942", "#4f7053", "#84a587");
 
 export default function Page() {
   const [hydrated, setHydrated] = useState(false);
@@ -86,6 +115,7 @@ export default function Page() {
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
 
   const lastSnap = [...turns].reverse().find((t) => t.snapshot)?.snapshot;
@@ -703,23 +733,11 @@ export default function Page() {
     setAuthError(null);
     setAuthNotice(null);
     try {
-      if (authMode === "signup") {
-        const { data, error } = await supabase.auth.signUp({
-          email: authEmail.trim(),
-          password: authPassword,
-        });
-        if (error) throw error;
-        if (!data.session) {
-          setAuthNotice("Account created. Check your email to confirm, then sign in.");
-          setAuthMode("signin");
-        }
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: authEmail.trim(),
-          password: authPassword,
-        });
-        if (error) throw error;
-      }
+      const { error } = await supabase.auth.signInWithPassword({
+        email: authEmail.trim(),
+        password: authPassword,
+      });
+      if (error) throw error;
     } catch (err) {
       setAuthError((err as Error).message || "Authentication failed.");
     } finally {
@@ -731,6 +749,29 @@ export default function Page() {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
     await supabase.auth.signOut();
+  }
+
+  function handleEditImage(url: string, label: string) {
+    if (busy || waitingForInput) return;
+    setAttachments((prev) => {
+      if (prev.some((a) => a.url === url)) return prev;
+      if (prev.length >= 6) return prev;
+      return [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          url,
+          name: label || "image",
+          source: "url",
+          kind: "image",
+          mimeType: "image/png",
+        },
+      ];
+    });
+    setUploadError(null);
+    setTimeout(() => {
+      composerRef.current?.focus();
+    }, 0);
   }
 
   if (!authReady) {
@@ -762,57 +803,60 @@ export default function Page() {
   if (!session) {
     return (
       <div className="auth-shell">
-        <form className="auth-card" onSubmit={handleAuthSubmit}>
-          <h1>Creative Agent Studio</h1>
-          <p className="auth-sub">
-            {authMode === "signin"
-              ? "Sign in to access your conversations across devices."
-              : "Create an account to save your conversations."}
-          </p>
-          {authError && (
-            <div className="error-box" role="alert">
-              <span>{authError}</span>
+        <div className="auth-layout">
+          <div className="auth-showcase">
+            <h1 className="auth-brand">Creative Agent Studio</h1>
+            <p className="auth-tagline">
+              Describe an image, or upload a photo and say what to change.
+            </p>
+            <div className="auth-example-card">
+              <div className="auth-example-grid">
+                <div className="auth-example-item">
+                  <span className="auth-example-badge">Before</span>
+                  <img src={LOGIN_BEFORE_IMG} alt="Original blue mug" />
+                </div>
+                <div className="auth-example-item">
+                  <span className="auth-example-badge auth-example-after">After</span>
+                  <img src={LOGIN_AFTER_IMG} alt="Edited sage green mug" />
+                </div>
+              </div>
+              <div className="auth-example-prompt">
+                “Change the mug to matte sage green on warm oak”
+              </div>
             </div>
-          )}
-          {authNotice && <div className="auth-notice">{authNotice}</div>}
-          <input
-            type="email"
-            className="question-text-input"
-            value={authEmail}
-            onChange={(e) => setAuthEmail(e.target.value)}
-            placeholder="Email address"
-            required
-          />
-          <input
-            type="password"
-            className="question-text-input"
-            value={authPassword}
-            onChange={(e) => setAuthPassword(e.target.value)}
-            placeholder="Password (min 6 chars)"
-            minLength={6}
-            required
-          />
-          <button type="submit" className="btn-send" disabled={authBusy}>
-            {authBusy
-              ? "Working…"
-              : authMode === "signin"
-                ? "Sign in"
-                : "Create account"}
-          </button>
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={() => {
-              setAuthMode((m) => (m === "signin" ? "signup" : "signin"));
-              setAuthError(null);
-              setAuthNotice(null);
-            }}
-          >
-            {authMode === "signin"
-              ? "Need an account? Sign up"
-              : "Already have an account? Sign in"}
-          </button>
-        </form>
+          </div>
+
+          <form className="auth-card" onSubmit={handleAuthSubmit}>
+            <h2>Sign in</h2>
+            <p className="auth-sub">Use your studio account to continue.</p>
+            {authError && (
+              <div className="error-box" role="alert">
+                <span>{authError}</span>
+              </div>
+            )}
+            {authNotice && <div className="auth-notice">{authNotice}</div>}
+            <input
+              type="email"
+              className="question-text-input"
+              value={authEmail}
+              onChange={(e) => setAuthEmail(e.target.value)}
+              placeholder="Email address"
+              required
+            />
+            <input
+              type="password"
+              className="question-text-input"
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+              placeholder="Password (min 6 chars)"
+              minLength={6}
+              required
+            />
+            <button type="submit" className="btn-send" disabled={authBusy}>
+              {authBusy ? "Working…" : "Sign in"}
+            </button>
+          </form>
+        </div>
       </div>
     );
   }
@@ -871,59 +915,6 @@ export default function Page() {
             </div>
           </div>
           <div className="header-right">
-            {editingPasscode ? (
-              <form className="spend-form" onSubmit={handleSavePasscode}>
-                <input
-                  type="password"
-                  className="passcode-input"
-                  value={passcodeDraft}
-                  onChange={(e) => setPasscodeDraft(e.target.value)}
-                  placeholder="Passcode"
-                  autoFocus
-                />
-                <button type="submit" className="btn-ghost">Save</button>
-                <button type="button" className="btn-ghost" onClick={() => setEditingPasscode(false)}>×</button>
-              </form>
-            ) : (
-              <button
-                type="button"
-                className="spend-pill"
-                onClick={() => {
-                  setPasscodeDraft(passcode);
-                  setEditingPasscode(true);
-                }}
-                title="Set APP_PASSCODE if enabled on the server"
-              >
-                {passcode ? "Passcode ✓" : "Passcode"}
-              </button>
-            )}
-            {editingLimit ? (
-              <form className="spend-form" onSubmit={handleSaveLimit}>
-                <span>$</span>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  className="spend-input"
-                  value={limitDraft}
-                  onChange={(e) => setLimitDraft(e.target.value)}
-                />
-                <button type="submit" className="btn-ghost">Save</button>
-                <button type="button" className="btn-ghost" onClick={() => setEditingLimit(false)}>×</button>
-              </form>
-            ) : (
-              <button
-                type="button"
-                className={`spend-pill${limitReached ? " spend-pill-over" : ""}`}
-                onClick={() => {
-                  setLimitDraft(String(spendLimit));
-                  setEditingLimit(true);
-                }}
-                title="Click to adjust browser spend limit"
-              >
-                Spend: {hasRealCost ? `$${totalSpend.toFixed(2)}` : "cost unavailable"} / ${spendLimit.toFixed(2)}
-              </button>
-            )}
             <button type="button" className="btn-ghost" onClick={handleNewChat} disabled={busy || turns.length === 0}>
               New chat
             </button>
@@ -967,6 +958,7 @@ export default function Page() {
                 onCancel={handleCancel}
                 onAnswer={handleAnswer}
                 onPreviewImage={setPreviewUrl}
+                onEditImage={handleEditImage}
               />
             ))
           )}
@@ -1214,6 +1206,7 @@ export default function Page() {
               }}
             />
             <textarea
+              ref={composerRef}
               className="composer-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -1245,29 +1238,11 @@ export default function Page() {
                 <button
                   type="button"
                   className="btn-attach"
-                  onClick={() => videoInputRef.current?.click()}
-                  disabled={busy || uploading || waitingForInput || attachments.length >= 6}
-                  title="Upload video (MP4 or WebM, max 25 MB)"
-                >
-                  {uploading ? "Uploading…" : "+ Video"}
-                </button>
-                <button
-                  type="button"
-                  className="btn-attach"
                   onClick={() => setShowUrlBox((v) => !v)}
                   disabled={busy || uploading || waitingForInput || attachments.length >= 6}
                   title="Attach image by URL"
                 >
                   URL
-                </button>
-                <button
-                  type="button"
-                  className="btn-attach"
-                  onClick={() => setShowSkillsPanel((v) => !v)}
-                  disabled={busy || waitingForInput}
-                  title="Browse, create, or run saved skills"
-                >
-                  Skills{allActiveSkills.length > 0 ? ` (${allActiveSkills.length})` : ""}
                 </button>
                 <label className="model-picker">
                   <span>Image</span>
@@ -1280,23 +1255,6 @@ export default function Page() {
                   >
                     <option value="">Auto</option>
                     {imageModels.map((m) => (
-                      <option key={m.modelId} value={m.modelId}>
-                        {m.title || m.modelId}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="model-picker">
-                  <span>Video</span>
-                  <select
-                    className="model-select"
-                    value={selectedVideoModel}
-                    onChange={(e) => setSelectedVideoModel(e.target.value)}
-                    disabled={busy || waitingForInput}
-                    aria-label="Video model"
-                  >
-                    <option value="">Auto</option>
-                    {videoModels.map((m) => (
                       <option key={m.modelId} value={m.modelId}>
                         {m.title || m.modelId}
                       </option>

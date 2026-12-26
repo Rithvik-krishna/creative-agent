@@ -1,55 +1,25 @@
 # Creative Agent Studio — Write-Up
 
-## User problems
-- First-time users don't know what to ask for.
-- Generation takes time, and a silent screen looks broken.
-- Generation costs money, and lost work means paying again.
-
 ## Version 1 (shipped)
-Streaming chat, image and video results, questions and approvals,
-image upload and URL, history with resume, cancel, spend limit, retry.
+Streaming chat (`application/x-ndjson`), image generation and editing, clarification questions and approvals, image upload and URL attach, conversation history with auto-resume, cancel, and idempotent retry.
 
-## Version 2 (in priority order)
-1. Login: history follows you across devices.
-2. Video upload: edit your own clips.
-3. Model selection: trade quality against speed and cost.
-4. Saved skills: repeat a recipe in one click.
-5. Audio and 3D: more kinds of output.
+## Version 2 (shipped)
+Supabase email/password login, cross-device `conversations` table with Row-Level Security, server-only `response_owners` ownership checks, images-only model enforcement (`fal-ai/flux/schnell` pinned default), **Edit this** workflow, and **Before / After** toggle on edited results.
+
+## User problems
+- First-time users don't know what to ask for — solved with a sign-in before/after showcase and clickable image example prompts.
+- Generation takes time, and a silent screen looks broken — solved with live status pills, operation progress bars, and auto-resume on reload.
+- Iterating on an image shouldn't require re-uploading — solved with **Edit this** (attaches the result straight to the composer) and a **Before / After** toggle.
+
+## Architecture & Key Decisions
+1. **Server-only secrets & streaming**: `FAL_KEY` and `SUPABASE_SERVICE_ROLE_KEY` never leave the server. `/api/*` routes stream full `Snapshot` objects (`toSnapshot`) as NDJSON, and the client replaces turn state on every snapshot rather than appending text.
+2. **Auth & strict ownership (`requireAuth` + `response_owners`)**: Every `/api/*` route verifies the Supabase Bearer JWT (`requireAuth`). `conversations` is protected by RLS (`auth.uid() = user_id`), while response ownership lives in a separate `response_owners` table with RLS enabled and no client policies—only the server reads/writes it via the service-role key before `retrieve`, `answer`, `cancel`, or continuing a `conversationId`.
+3. **Images-only enforcement**: `POST /api/chat` pins `text-to-image` to `fal-ai/flux/schnell` (overridable only from the 4 allowed image models), prepends a server-side policy instruction (hidden from the chat bubble), returns a friendly note on video requests, and cancels any operation whose model name is outside the 6 allowed image/edit models.
+4. **Idempotent answering & cancellation**: Pending answers carry a `crypto.randomUUID()` `idempotencyKey` reused on retry. Cancelling calls `fal.agent.responses.cancel(id)` on the server before aborting the local stream.
 
 ## Trade-offs
-`localStorage` over a database, to fit the time budget. The spend limit is per browser, so it is a reminder, not real protection.
+- `response_owners` uses a server-side service-role lookup so a user cannot spoof ownership by writing another user's `response_id` into their own `conversations` JSON.
+- Image-only enforcement cancels disallowed operations during streaming, which protects the key but assumes the agent emits `fal.operation` items before completing.
 
 ## What I learned
 [Add after live testing]
-
----
-
-## Architecture
-
-The application keeps all fal credentials and SDK calls on the Next.js server (`lib/fal.ts`) and treats the browser as a thin, resilient snapshot renderer. Every streaming endpoint (`/api/chat`, `/api/answer`, `/api/responses/[id]`) emits newline-delimited JSON (`application/x-ndjson`) where each line is a full `Snapshot` produced by `toSnapshot(r)` in `lib/snapshot.ts`.
-
-## Key Design Decisions
-
-1. **Explicit Snapshot Serialization (`toSnapshot`)**
-   `AgentResponseView` exposes computed getters (`output_text`, `artifacts`, `pending_inputs`) that `JSON.stringify` drops. `toSnapshot` materializes these fields explicitly into a plain object so client components receive a consistent, typed `Snapshot`.
-
-2. **Full-Snapshot Replacement**
-   Because `fal.agent.stream` and `responses.stream` yield full snapshots rather than text deltas, the client replaces `turn.snapshot` on every line instead of appending text. This makes reconnection and resume after page reload idempotent.
-
-3. **Idempotent Input Answering**
-   When a turn enters `waiting_for_input`, the client generates a `crypto.randomUUID()` `idempotencyKey` and stores the pending submission `{ responseId, inputRequestId, answer, idempotencyKey }` on the turn. If `/api/answer` fails, clicking **Retry** resends the exact same `idempotencyKey` and payload so the server never double-submits an answer. Question cards auto-scroll into view (`block: "end"`) so the submit button is immediately reachable.
-
-4. **Explicit Cancellation vs Stream Abort**
-   Closing or aborting a browser `fetch` stream only stops local observation. Active cancellation calls `POST /api/responses/[id]/cancel` (`fal.agent.responses.cancel(id)`) first, then aborts the local `AbortController`.
-
-5. **Local-First History & Auto-Resume**
-   Conversations are saved to `localStorage` as soon as a turn starts and updated on every snapshot (so `snapshot.id` is persisted immediately). On mount or conversation switch, any turn still in `queued`, `running`, or `cancelling` automatically reconnects via `GET /api/responses/[id]`.
-
-6. **Real Cost Tracking (`usage.cost`)**
-   Per `AgentResponse` in the SDK, USD cost lives at `usage.cost` (`settled ?? reserved ?? estimated`). When cost is absent (such as unpriced responses or `MOCK_AGENT=1` runs flagged with `isMock: true`), the UI displays `cost unavailable` rather than `$0.00` and excludes mock runs from the browser spend limit.
-
-7. **Passcode & Rate-Limit Guards (`lib/guard.ts`)**
-   Every `/api/*` route checks `APP_PASSCODE` (via `x-app-passcode`) when configured, and `/api/chat`, `/api/answer`, and `/api/upload` enforce a per-IP sliding-window rate limit (`RATE_LIMIT_MAX`). On a `401`, the UI opens the passcode input in the header so users can authenticate and retry without losing their turn.
-
-8. **Offline Mock Mode (`MOCK_AGENT=1`)**
-   A server-side mock generator (`lib/mock.ts`) mirrors the `Snapshot` contract (`queued`, `running`, `waiting_for_input` clarification/approval, operation progress, SVG image artifact, cancellation, and `"fail"` error recovery), enabling full UI and route verification without spending fal credits.

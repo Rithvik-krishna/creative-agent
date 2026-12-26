@@ -7,8 +7,12 @@ export function formatAgentError(err: unknown): string {
 
   if (err instanceof AgentRequestError) {
     if (err.status === 401 || err.status === 403) {
+      const msg = (err.message || "").toLowerCase();
+      if (msg.includes("video") || msg.includes("not allowed") || msg.includes("permission")) {
+        return "This version makes images only — that model isn't enabled on this key.";
+      }
       const detail = err.message ? ` (${err.message})` : "";
-      return `fal authentication failed (${err.status})${detail}. Check that FAL_KEY in studio/.env.local is valid and has AGENT permissions.`;
+      return `fal authentication failed (${err.status})${detail}. Check that FAL_KEY in studio/.env.local is valid.`;
     }
     if (err.status === 402) {
       return "fal returned 402 (Payment Required). Check your account credits or billing.";
