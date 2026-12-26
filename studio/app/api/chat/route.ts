@@ -11,7 +11,6 @@ import { checkRequestGuard } from "@/lib/guard";
 import { registerResponseOwnership, requireAuth, verifyConversationOwnership } from "@/lib/supabase";
 import {
   inspectSnapshotOperations,
-  MODEL_POLICY_INSTRUCTION,
   PINNED_TEXT_TO_IMAGE_MODEL,
 } from "@/lib/policy";
 
@@ -116,8 +115,6 @@ export async function POST(req: Request) {
   }
 
   const generationOverrides = buildModelOverrides(models);
-  // Keep the policy instruction server-side so it never appears in the user's visible chat bubble.
-  const promptWithPolicy = `${MODEL_POLICY_INSTRUCTION}\n\n${message}`;
 
   const input: AgentRequest["input"] =
     validAttachments.length > 0
@@ -125,7 +122,7 @@ export async function POST(req: Request) {
           {
             role: "user",
             content: [
-              { type: "input_text", text: promptWithPolicy },
+              { type: "input_text", text: message },
               ...validAttachments.map((a): AgentInputContent =>
                 isVideoAttachment(a)
                   ? {
@@ -138,7 +135,7 @@ export async function POST(req: Request) {
             ],
           },
         ]
-      : promptWithPolicy;
+      : message;
 
   const enc = new TextEncoder();
   let registeredId: string | null = null;
