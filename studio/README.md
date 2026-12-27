@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/examples/banner.svg" alt="Retake — Images-Only Creative Agent Studio" width="100%" />
+  <img src="public/examples/retake-banner.gif" alt="Retake. Describe it. Then say what to change." width="100%" />
 </p>
 
 <p align="center">
