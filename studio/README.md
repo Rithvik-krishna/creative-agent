@@ -13,8 +13,8 @@
 <p align="center">
   <a href="https://retake-agent.vercel.app"><strong>Live demo</strong></a> &nbsp;·&nbsp;
   <a href="https://retake-agent.vercel.app/examples/retake%20trailer.mp4"><strong>Watch trailer</strong></a> &nbsp;·&nbsp;
-  <a href="#-run-it"><strong>Run it</strong></a> &nbsp;·&nbsp;
-  <a href="#%EF%B8%8F-how-it-works"><strong>How it works</strong></a>
+  <a href="#run-it"><strong>Run it</strong></a> &nbsp;·&nbsp;
+  <a href="#how-it-works"><strong>How it works</strong></a>
 </p>
 
 <p align="center">
@@ -24,31 +24,31 @@
   <br />
   <sub>The preview above is silent. Click it to play the full 35-second trailer with sound. · Sign-ups are disabled on the live app; login details are shared in the submission email.</sub>
   <br />
-  <a href="https://retake-agent.vercel.app/examples/retake%20trailer.mp4"><strong>▶ Watch the trailer with sound (MP4, 35 s)</strong></a>
+  <a href="https://retake-agent.vercel.app/examples/retake%20trailer.mp4"><strong>Watch the trailer with sound (MP4, 35 s)</strong></a>
 </p>
 
-## 🎨 What is Retake
+## What is Retake
 - **Describe an image, or upload a photo and say what to change.** Built on `@fal-ai/client@1.11.0-alpha.4` and Next.js App Router with `FAL_KEY` kept strictly on the server.
 - **Iterate in the same thread.** Click **Edit this** or a context-aware `Try:` suggestion under any result, then drag the **Before / After** slider to compare.
 - **Never lose work on refresh.** Every response streams full NDJSON snapshots, persists to Supabase under Row-Level Security, and resumes automatically via `/?chat=<id>`.
 - **Images-only guardrails.** Defaults `text-to-image` to `fal-ai/flux/schnell`, lets you switch between four allowed image models, and enforces the allowlist server-side.
 
-## ✨ Version 1 (shipped)
+## Version 1 (shipped)
 
 |  |  |  |
 | --- | --- | --- |
-| 💬 **Streaming chat & resume** Full-snapshot NDJSON streaming (`application/x-ndjson`), `4:3` generating panel with persisted timer, auto-reconnect, and cancel. | 🎚️ **Edit this & Before/After** One-click **Edit this**, context-aware `Try:` links, drag slider when aspect ratios match, and uncropped side-by-side view when they differ. | ❓ **Questions & approvals** Interactive clarification cards honouring `multiple`, `allow_text`, and `accepted_answers`, with `idempotencyKey` retries. |
-| 🖼️ **Image upload & URL attach** Upload PNG/JPEG/WebP/GIF (≤ 10 MB) via `fal.storage.upload`, paste an image URL, download directly, or copy image link. | 🧠 **Images-only model policy** Picker for `fal-ai/flux/schnell`, `fal-ai/flux/dev`, `google/nano-banana-2.1`, `openai/gpt-image-2` (plus `/edit`), enforced on the server. | 🔐 **Supabase auth & RLS** Email/password login, cross-device `conversations` under RLS, URL-synced `/?chat=<id>`, and server-only `response_owners` checks. |
-| 💡 **Examples & saved prompts** Real before/after sign-in showcase, clickable starter prompts (auto-opening file picker for photo edits), and bookmarked prompts (`localStorage`). | 🌗 **Dark & light theme** Sun/moon theme toggle, responsive layout down to `390px`, keyboard focus rings, and touch-friendly controls. | 🛡️ **Rate limits & mock mode** Per-IP rate limiting in `lib/guard.ts`, friendly video-request guard in `lib/policy.ts`, and `MOCK_AGENT=1` offline testing. |
+| **Streaming chat & resume** Full-snapshot NDJSON streaming (`application/x-ndjson`), `4:3` generating panel with persisted timer, auto-reconnect, and cancel. | **Edit this & Before/After** One-click **Edit this**, context-aware `Try:` links, drag slider when aspect ratios match, and uncropped side-by-side view when they differ. | **Questions & approvals** Interactive clarification cards honouring `multiple`, `allow_text`, and `accepted_answers`, with `idempotencyKey` retries. |
+| **Image upload & URL attach** Upload PNG/JPEG/WebP/GIF (≤ 10 MB) via `fal.storage.upload`, paste an image URL, download directly, or copy image link. | **Images-only model policy** Picker for `fal-ai/flux/schnell`, `fal-ai/flux/dev`, `google/nano-banana-2.1`, `openai/gpt-image-2` (plus `/edit`), enforced on the server. | **Supabase auth & RLS** Email/password login, cross-device `conversations` under RLS, URL-synced `/?chat=<id>`, and server-only `response_owners` checks. |
+| **Examples & saved prompts** Real before/after sign-in showcase, clickable starter prompts (auto-opening file picker for photo edits), and bookmarked prompts (`localStorage`). | **Dark & light theme** Sun/moon theme toggle, responsive layout down to `390px`, keyboard focus rings, and touch-friendly controls. | **Rate limits & mock mode** Per-IP rate limiting in `lib/guard.ts`, friendly video-request guard in `lib/policy.ts`, and `MOCK_AGENT=1` offline testing. |
 
-## 🚀 Version 2 (not built yet)
+## Version 2 (not built yet)
 - **Video generation and upload**: creators need motion (our key has no video models)
 - **Cost shown before generating**: users know the price before paying
 - **Saved skills**: repeat a favourite look in one click
 - **Shareable result links**: send work to a client without downloading
 - **Audio and 3D**: more formats in the same chat
 
-## ⚙️ How it works
+## How it works
 
 **One turn end to end:**
 
@@ -85,7 +85,7 @@ sequenceDiagram
 | `/api/conversations` | `GET`, `POST` | Lists and upserts the signed-in user's conversations under RLS, preserving `updatedAt`. |
 | `/api/conversations/[id]` | `DELETE` | Deletes a conversation owned by the signed-in user. |
 
-## 🚀 Run it
+## Run it
 
 1. **Prerequisites:** Node `22.22+`, a Supabase project, and a `FAL_KEY` with `AGENT` permissions (or `MOCK_AGENT=1` for offline mode).
 2. **Clone and install:**
@@ -126,13 +126,13 @@ sequenceDiagram
 | Long run cut off before finishing | `maxDuration = 300` is set on streaming routes; UI auto-reconnects via `GET /api/responses/[id]` |
 | Cannot sign up in the UI | Sign-ups are intentionally disabled; create users in the Supabase Dashboard |
 
-## ☁️ Deploy
+## Deploy
 
 - **Vercel** with **Root Directory** set to `studio` (`export const maxDuration = 300` on `/api/chat`, `/api/answer`, and `/api/responses/[id]`).
 - Add `FAL_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in Vercel Project Settings → Environment Variables.
 - **Live deployment:** [https://retake-agent.vercel.app](https://retake-agent.vercel.app)
 
-## 🧪 Tests
+## Tests
 
 ```bash
 npm run build                                          # TypeScript + production build check
