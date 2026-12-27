@@ -19,12 +19,12 @@
 
 <p align="center">
   <a href="https://retake-agent.vercel.app/examples/retake%20trailer.mp4">
-    <img src="public/examples/trailer-poster.svg" alt="Watch the Retake demo trailer" width="760" />
+    <img src="public/examples/trailer-preview.webp" alt="Retake demo trailer preview" width="760" />
   </a>
   <br />
-  <sub>Click above to play the full demo trailer with sound · Sign-ups are disabled on the live app; login details are shared in the submission email.</sub>
+  <sub>The preview above is silent. Click it to play the full 35-second trailer with sound. · Sign-ups are disabled on the live app; login details are shared in the submission email.</sub>
   <br />
-  <a href="public/examples/retake%20trailer.mp4"><strong>▶ Watch the trailer with sound (MP4)</strong></a>
+  <a href="https://retake-agent.vercel.app/examples/retake%20trailer.mp4"><strong>▶ Watch the trailer with sound (MP4, 35 s)</strong></a>
 </p>
 
 ## 🎨 What is Retake
