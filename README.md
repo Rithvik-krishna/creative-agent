@@ -4,6 +4,8 @@ An authenticated Next.js (App Router) + TypeScript image-creation and photo-edit
 
 **Live demo:** [https://retake-agent.vercel.app](https://retake-agent.vercel.app) — sign-ups are disabled. Login details are shared in the submission email.
 
+**Demo video:** [retake trailer.mp4](studio/public/examples/retake%20trailer.mp4) ([watch on Vercel](https://retake-agent.vercel.app/examples/retake%20trailer.mp4))
+
 ## Version 1 (shipped)
 - **Supabase login & cross-device history**: Email/password sign-in, `conversations` table with Row-Level Security (`auth.uid() = user_id`), URL-synced chats (`/?chat=<id>` with Back/Forward support), and server-only `response_owners` verification (`SUPABASE_SERVICE_ROLE_KEY`) on every API route
 - **Streaming image generation & editing**: Full-snapshot NDJSON streaming (`application/x-ndjson`), `4:3` animated generating panel with elapsed seconds and indeterminate sweep, lightbox preview, and direct Blob download
