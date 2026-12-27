@@ -1,11 +1,31 @@
-# Retake
+<p align="center">
+  <img src="public/examples/banner.svg" alt="Retake — Images-Only Creative Agent Studio" width="100%" />
+</p>
 
-[**Live demo**](https://retake-agent.vercel.app) &nbsp;·&nbsp;
-[**Watch trailer**](https://retake-agent.vercel.app/examples/retake%20trailer.mp4) &nbsp;·&nbsp;
-[**Run it**](#-run-it) &nbsp;·&nbsp;
-[**How it works**](#-how-it-works)
+<p align="center">
+  <a href="https://retake-agent.vercel.app"><img src="https://img.shields.io/badge/LIVE%20DEMO-OPEN-1F4BFF?style=for-the-badge" alt="Live Demo" /></a>
+  <img src="https://img.shields.io/badge/FAL-AGENT%20SDK-0F172A?style=for-the-badge" alt="fal Agent SDK" />
+  <img src="https://img.shields.io/badge/NEXT.JS-APP%20ROUTER-1E293B?style=for-the-badge" alt="Next.js App Router" />
+  <img src="https://img.shields.io/badge/SUPABASE-AUTH%20%2B%20RLS-166534?style=for-the-badge" alt="Supabase Auth and RLS" />
+  <img src="https://img.shields.io/badge/MODELS-FLUX%20%C2%B7%20NANO%202.1%20%C2%B7%20GPT--IMAGE-172554?style=for-the-badge" alt="Allowed Image Models" />
+</p>
 
-[**▶ Watch the demo trailer (MP4)**](public/examples/retake%20trailer.mp4) · Sign-ups are disabled on the live app; login details are shared in the submission email.
+<p align="center">
+  <a href="https://retake-agent.vercel.app"><strong>Live demo</strong></a> &nbsp;·&nbsp;
+  <a href="https://retake-agent.vercel.app/examples/retake%20trailer.mp4"><strong>Watch trailer</strong></a> &nbsp;·&nbsp;
+  <a href="#-run-it"><strong>Run it</strong></a> &nbsp;·&nbsp;
+  <a href="#%EF%B8%8F-how-it-works"><strong>How it works</strong></a>
+</p>
+
+<p align="center">
+  <a href="https://retake-agent.vercel.app/examples/retake%20trailer.mp4">
+    <img src="public/examples/trailer-poster.svg" alt="Watch the Retake demo trailer" width="760" />
+  </a>
+  <br />
+  <sub>Click above to play the full demo trailer with sound · Sign-ups are disabled on the live app; login details are shared in the submission email.</sub>
+  <br />
+  <a href="public/examples/retake%20trailer.mp4"><strong>▶ Watch the trailer with sound (MP4)</strong></a>
+</p>
 
 ## 🎨 What is Retake
 - **Describe an image, or upload a photo and say what to change.** Built on `@fal-ai/client@1.11.0-alpha.4` and Next.js App Router with `FAL_KEY` kept strictly on the server.
