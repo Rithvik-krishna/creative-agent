@@ -1,49 +1,124 @@
 # Retake
 
-An authenticated Next.js (App Router) + TypeScript image-creation and photo-editing studio powered by `@fal-ai/client@1.11.0-alpha.4` and Supabase.
+[**Live demo**](https://retake-agent.vercel.app) &nbsp;·&nbsp;
+[**Watch trailer**](https://retake-agent.vercel.app/examples/retake%20trailer.mp4) &nbsp;·&nbsp;
+[**Run it**](#-run-it) &nbsp;·&nbsp;
+[**How it works**](#-how-it-works)
 
-**Live demo:** [https://retake-agent.vercel.app](https://retake-agent.vercel.app) — sign-ups are disabled. Login details are shared in the submission email.
+[**▶ Watch the demo trailer (MP4)**](public/examples/retake%20trailer.mp4) · Sign-ups are disabled on the live app; login details are shared in the submission email.
 
-**Demo video:** [retake trailer.mp4](public/examples/retake%20trailer.mp4) ([watch on Vercel](https://retake-agent.vercel.app/examples/retake%20trailer.mp4))
+## 🎨 What is Retake
+- **Describe an image, or upload a photo and say what to change.** Built on `@fal-ai/client@1.11.0-alpha.4` and Next.js App Router with `FAL_KEY` kept strictly on the server.
+- **Iterate in the same thread.** Click **Edit this** or a context-aware `Try:` suggestion under any result, then drag the **Before / After** slider to compare.
+- **Never lose work on refresh.** Every response streams full NDJSON snapshots, persists to Supabase under Row-Level Security, and resumes automatically via `/?chat=<id>`.
+- **Images-only guardrails.** Defaults `text-to-image` to `fal-ai/flux/schnell`, lets you switch between four allowed image models, and enforces the allowlist server-side.
 
-## Version 1 (shipped)
-- **Supabase login & cross-device history**: Email/password sign-in, `conversations` table with Row-Level Security (`auth.uid() = user_id`), URL-synced chats (`/?chat=<id>` with Back/Forward support), and server-only `response_owners` verification (`SUPABASE_SERVICE_ROLE_KEY`) on every API route
-- **Streaming image generation & editing**: Full-snapshot NDJSON streaming (`application/x-ndjson`), `4:3` animated generating panel with elapsed seconds and indeterminate sweep, lightbox preview, and direct Blob download
-- **Images-only model policy**: Image picker limited to `fal-ai/flux/schnell` (default), `fal-ai/flux/dev`, `google/nano-banana-2.1`, and `openai/gpt-image-2` (plus `google/nano-banana-2.1/edit` and `openai/gpt-image-2/edit` for edits), with server-side operation allowlist enforcement and a friendly note on video requests
-- **Iterate & compare**: **Edit this** button and context-aware `Try:` edit suggestions under finished images, **Before / After** drag slider (or side-by-side uncropped view when aspect ratios differ), direct download, copy image link, and bookmarked saved prompts (this browser only)
-- **Questions, approvals & resilience**: Interactive clarifications (`multiple`, `allow_text`) and approvals (`accepted_answers`), image upload (`fal.storage.upload`, PNG/JPEG/WebP/GIF ≤ 10 MB), URL attach, cancel, idempotent retry (`idempotencyKey`), dark/light theme toggle, offline mock mode (`MOCK_AGENT=1`), and per-IP rate limiting
+## ✨ Version 1 (shipped)
 
-## Version 2 (not built yet)
+|  |  |  |
+| --- | --- | --- |
+| 💬 **Streaming chat & resume** Full-snapshot NDJSON streaming (`application/x-ndjson`), `4:3` generating panel with persisted timer, auto-reconnect, and cancel. | 🎚️ **Edit this & Before/After** One-click **Edit this**, context-aware `Try:` links, drag slider when aspect ratios match, and uncropped side-by-side view when they differ. | ❓ **Questions & approvals** Interactive clarification cards honouring `multiple`, `allow_text`, and `accepted_answers`, with `idempotencyKey` retries. |
+| 🖼️ **Image upload & URL attach** Upload PNG/JPEG/WebP/GIF (≤ 10 MB) via `fal.storage.upload`, paste an image URL, download directly, or copy image link. | 🧠 **Images-only model policy** Picker for `fal-ai/flux/schnell`, `fal-ai/flux/dev`, `google/nano-banana-2.1`, `openai/gpt-image-2` (plus `/edit`), enforced on the server. | 🔐 **Supabase auth & RLS** Email/password login, cross-device `conversations` under RLS, URL-synced `/?chat=<id>`, and server-only `response_owners` checks. |
+| 💡 **Examples & saved prompts** Real before/after sign-in showcase, clickable starter prompts (auto-opening file picker for photo edits), and bookmarked prompts (`localStorage`). | 🌗 **Dark & light theme** Sun/moon theme toggle, responsive layout down to `390px`, keyboard focus rings, and touch-friendly controls. | 🛡️ **Rate limits & mock mode** Per-IP rate limiting in `lib/guard.ts`, friendly video-request guard in `lib/policy.ts`, and `MOCK_AGENT=1` offline testing. |
+
+## 🚀 Version 2 (not built yet)
 - **Video generation and upload**: creators need motion (our key has no video models)
 - **Cost shown before generating**: users know the price before paying
 - **Saved skills**: repeat a favourite look in one click
 - **Shareable result links**: send work to a client without downloading
 - **Audio and 3D**: more formats in the same chat
 
-## Setup
+## ⚙️ How it works
 
-1. Install dependencies:
+**One turn end to end:**
+
+```mermaid
+sequenceDiagram
+  participant U as Browser (React)
+  participant N as Next.js /api/*
+  participant S as Supabase (Auth + RLS)
+  participant F as fal Agent SDK
+  U->>N: POST /api/chat (Bearer JWT, prompt, attachments)
+  N->>S: requireAuth() + verifyConversationOwnership()
+  alt video requested
+    N-->>U: NDJSON friendly images-only message
+  else image request
+    N->>F: fal.agent.stream(input, model overrides)
+    F-->>N: AgentResponseView chunks
+    N->>S: registerResponseOwnership(response_id, user_id)
+    N->>N: inspectSnapshotOperations() allowlist check
+    N-->>U: NDJSON full Snapshot (replace turn state)
+  end
+  U->>S: POST /api/conversations (save turns + startedAt)
+```
+
+**Architecture & API routes**
+
+| Route | Method | What it does |
+| --- | --- | --- |
+| `/api/chat` | `POST` | Validates prompt/attachments, checks conversation ownership, registers `response_owners`, enforces allowed image models, and streams NDJSON snapshots. |
+| `/api/answer` | `POST` | Verifies response ownership, submits `responses.answer` with `idempotencyKey`, and streams `responses.stream(id)`. |
+| `/api/responses/[id]` | `GET` | Verifies response ownership, fetches the snapshot, and resumes streaming if unfinished. |
+| `/api/responses/[id]/cancel` | `POST` | Verifies response ownership and cancels the active run (`responses.cancel`). |
+| `/api/upload` | `POST` | Validates image MIME type and size (≤ 10 MB) and uploads via `fal.storage.upload`. |
+| `/api/models` | `GET` | Lists the 4 allowed `text-to-image` models. |
+| `/api/conversations` | `GET`, `POST` | Lists and upserts the signed-in user's conversations under RLS, preserving `updatedAt`. |
+| `/api/conversations/[id]` | `DELETE` | Deletes a conversation owned by the signed-in user. |
+
+## 🚀 Run it
+
+1. **Prerequisites:** Node `22.22+`, a Supabase project, and a `FAL_KEY` with `AGENT` permissions (or `MOCK_AGENT=1` for offline mode).
+2. **Clone and install:**
    ```bash
-   cd studio
+   git clone https://github.com/Rithvik-krishna/creative-agent.git
+   cd creative-agent/studio
    npm install
    ```
-2. Run [`supabase/schema.sql`](./supabase/schema.sql) in your Supabase SQL Editor to create `conversations` (RLS enabled) and `response_owners` (RLS enabled, no client policies).
-3. Create `studio/.env.local` (see [`.env.example`](./.env.example)):
+3. **Create the Supabase tables:**
+   Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor to create `conversations` (RLS enabled) and `response_owners` (RLS enabled, server-only via service role).
+4. **Create `.env.local`** (see [`.env.example`](./.env.example)):
    ```env
    FAL_KEY=your_fal_api_key
    NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
    NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
    SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
    ```
-   Optional: `MOCK_AGENT=1`, `APP_PASSCODE` (leave unset for normal login), `RATE_LIMIT_MAX=30`.
-4. Create the reviewer account in Supabase (sign-up is disabled in the UI):
-   - Go to **Authentication → Users → Add user → Create new user** and enter an email and password.
-5. Run `npm run dev` and open `http://localhost:3000`.
+5. **Create a user account in Supabase** (sign-up is disabled in the UI):
+   In Supabase Dashboard → **Authentication → Users → Add user → Create new user** (auto-confirmed).
+6. **Start the app** (on `http://localhost:3000`):
+   ```bash
+   npm run dev
+   ```
 
-## Deploying (Vercel)
+**Environment variables** (names only, see [`.env.example`](./.env.example))
 
-- Set **Root Directory** to `studio`.
-- Set `FAL_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`.
-- Streaming routes (`/api/chat`, `/api/answer`, `/api/responses/[id]`) export `maxDuration = 300`.
+| Group | Variables |
+| --- | --- |
+| Required | `FAL_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
+| Optional | `MOCK_AGENT` (`1` for offline mock snapshots), `APP_PASSCODE` (extra `x-app-passcode` header guard), `RATE_LIMIT_MAX` (default `30` per 10-minute window per IP) |
 
-See [`WRITEUP.md`](./WRITEUP.md) for the product write-up.
+**Troubleshooting**
+
+| Problem | Fix |
+| --- | --- |
+| `403 Account is locked` | Top up credits or unlock billing on `fal.ai/dashboard`, or rotate `FAL_KEY` |
+| `403 This API key requires the AGENT preset permissions` | Create a fal API key with `AGENT` permissions, or test locally with `MOCK_AGENT=1` |
+| Long run cut off before finishing | `maxDuration = 300` is set on streaming routes; UI auto-reconnects via `GET /api/responses/[id]` |
+| Cannot sign up in the UI | Sign-ups are intentionally disabled; create users in the Supabase Dashboard |
+
+## ☁️ Deploy
+
+- **Vercel** with **Root Directory** set to `studio` (`export const maxDuration = 300` on `/api/chat`, `/api/answer`, and `/api/responses/[id]`).
+- Add `FAL_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in Vercel Project Settings → Environment Variables.
+- **Live deployment:** [https://retake-agent.vercel.app](https://retake-agent.vercel.app)
+
+## 🧪 Tests
+
+```bash
+npm run build                                          # TypeScript + production build check
+node --experimental-strip-types scripts/test-policy.mjs  # video-request policy unit tests
+```
+
+---
+
+**Retake** · Built on `@fal-ai/client` and Next.js App Router · Product write-up: [`WRITEUP.md`](./WRITEUP.md)
