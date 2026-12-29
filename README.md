@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://retake-agent.vercel.app"><strong>Live demo</strong></a> &nbsp;·&nbsp;
+  <a href="https://www.loom.com/share/630a45b8590b49008fcc338244585b82"><strong>Demo video (Loom)</strong></a> &nbsp;·&nbsp;
   <a href="https://retake-agent.vercel.app/examples/retake%20trailer.mp4"><strong>Watch trailer</strong></a> &nbsp;·&nbsp;
   <a href="#run-it"><strong>Run it</strong></a> &nbsp;·&nbsp;
   <a href="#how-it-works"><strong>How it works</strong></a>
@@ -24,6 +25,7 @@
   <br />
   <sub>The preview above is silent. Click it to play the full 35-second trailer with sound. · Sign-ups are disabled on the live app; login details are shared in the submission email.</sub>
   <br />
+  <a href="https://www.loom.com/share/630a45b8590b49008fcc338244585b82"><strong>Watch full walkthrough (Loom)</strong></a> &nbsp;·&nbsp;
   <a href="https://retake-agent.vercel.app/examples/retake%20trailer.mp4"><strong>Watch the trailer with sound (MP4, 35 s)</strong></a>
 </p>
 
